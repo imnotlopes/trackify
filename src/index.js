@@ -165,16 +165,39 @@ function filtroPedidos(url) {
 const COLS_PEDIDO = ['criado', 'status', 'produto', 'valor', 'valor_liquido', 'moeda', 'valor_brl', 'liquido_brl', 'pagamento', 'email', 'nome', 'pais',
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck', 'plataforma', 'id_externo', 'vid'];
 
+// Trava de senha: 10 erros por IP ou 50 no total em 15 minutos bloqueiam o login até a janela passar.
+const JANELA_LOGIN = 15 * 60000;
+async function loginTravado(env, ip) {
+  const desde = Date.now() - JANELA_LOGIN;
+  const r = (await env.DB.prepare('SELECT chave, n FROM login_falhas WHERE chave IN (?, ?) AND desde > ?')
+    .bind('ip:' + ip, 'total', desde).all().catch(() => ({ results: [] }))).results || [];
+  return r.some((x) => (x.chave === 'total' ? x.n >= 50 : x.n >= 10));
+}
+async function anotarFalha(env, ip) {
+  const agora = Date.now();
+  const sql = `INSERT INTO login_falhas (chave, n, desde) VALUES (?, 1, ?)
+    ON CONFLICT(chave) DO UPDATE SET n = CASE WHEN desde > ? THEN n + 1 ELSE 1 END, desde = CASE WHEN desde > ? THEN desde ELSE excluded.desde END`;
+  const corte = agora - JANELA_LOGIN;
+  await env.DB.batch([
+    env.DB.prepare(sql).bind('ip:' + ip, agora, corte, corte),
+    env.DB.prepare(sql).bind('total', agora, corte, corte),
+  ]).catch((e) => console.error('login_falhas', e.message));
+}
+
 async function api(env, req, url) {
   const rota = url.pathname.replace(/^\/api/, '');
   const metodo = req.method;
 
   if (rota === '/login' && metodo === 'POST') {
+    const ip = req.headers.get('cf-connecting-ip') || 'local';
+    if (await loginTravado(env, ip)) return json({ erro: 'muitas tentativas, espere 15 minutos' }, 429);
     const { senha } = await req.json().catch(() => ({}));
     if (!env.ADMIN_PASSWORD || !safeEqual(senha, env.ADMIN_PASSWORD)) {
+      await anotarFalha(env, ip);
       await new Promise((r) => setTimeout(r, 600));
       return json({ erro: 'senha incorreta' }, 401);
     }
+    await env.DB.prepare('DELETE FROM login_falhas WHERE chave = ?').bind('ip:' + ip).run().catch(() => {});
     return json({ ok: true }, 200, { 'set-cookie': cookieSessao(await criarSessao(env), req, SESSAO_DIAS * 86400) });
   }
   if (rota === '/logout') return json({ ok: true }, 200, { 'set-cookie': cookieSessao('', req, 0) });
@@ -198,7 +221,7 @@ async function api(env, req, url) {
     const rows = (await env.DB.prepare(`SELECT id, ${COLS_PEDIDO.join(',')} FROM pedidos WHERE ${where} ORDER BY criado DESC LIMIT ? OFFSET ?`)
       .bind(...binds, limit, offset).all()).results;
     if (csv) {
-      const esc = (v) => (v === null || v === undefined ? '' : `"${String(v).replace(/"/g, '""')}"`);
+      const esc = (v) => (v === null || v === undefined ? '' : `"${(typeof v === 'string' ? v.replace(/^[=+\-@\t\r]/, "'$&") : String(v)).replace(/"/g, '""')}"`);
       const linhas = [COLS_PEDIDO.join(';'), ...rows.map((r) => COLS_PEDIDO.map((c) =>
         esc(c === 'criado' ? new Date(r[c] - 3 * 3600000).toISOString().replace('T', ' ').slice(0, 19) : r[c])).join(';'))];
       return new Response('﻿' + linhas.join('\n'), {

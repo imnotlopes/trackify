@@ -4,7 +4,7 @@
 // A notificação toca o som padrão do aparelho.
 
 // Contato que vai na assinatura VAPID (exigido pela Apple e pelo Google): VAPID_CONTATO em wrangler.toml
-const contato = (env) => env.VAPID_CONTATO || 'https://github.com/lopesxm/trackify';
+const contato = (env) => env.VAPID_CONTATO || 'https://github.com/imnotlopes/trackify';
 const te = new TextEncoder();
 
 function b64url(bytes) {

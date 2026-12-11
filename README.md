@@ -27,7 +27,7 @@ Painel com resumo de faturamento, gasto, lucro, ROAS e ROI, tabela de campanhas,
 ## Instalação
 
 ```
-git clone https://github.com/lopesxm/trackify.git
+git clone https://github.com/imnotlopes/trackify.git
 cd trackify
 npm install
 ```
