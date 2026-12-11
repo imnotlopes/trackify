@@ -175,8 +175,9 @@ const SQL_TENTATIVA = `INSERT INTO login_falhas (chave, n, desde) VALUES (?, 1, 
   RETURNING n`;
 async function contarTentativa(env, chave) {
   const agora = Date.now(), corte = agora - JANELA_LOGIN;
-  const r = await env.DB.prepare(SQL_TENTATIVA).bind(chave, agora, corte, corte).first().catch(() => null);
-  return r ? r.n : 0;
+  const r = await env.DB.prepare(SQL_TENTATIVA).bind(chave, agora, corte, corte).first()
+    .catch((e) => { console.error('login_falhas', e.message); return null; });
+  return r ? r.n : null; // null = não deu para contar
 }
 
 async function api(env, req, url) {
@@ -186,6 +187,7 @@ async function api(env, req, url) {
   if (rota === '/login' && metodo === 'POST') {
     const ip = req.headers.get('cf-connecting-ip') || 'local';
     const [porIp, geral] = await Promise.all([contarTentativa(env, 'ip:' + ip), contarTentativa(env, 'total')]);
+    if (porIp === null) return json({ erro: 'trava de senha indisponível: rode as migrações do banco (npm run banco)' }, 503);
     if (porIp > 10) return json({ erro: 'muitas tentativas, espere 15 minutos' }, 429);
     const { senha } = await req.json().catch(() => ({}));
     if (!env.ADMIN_PASSWORD || !safeEqual(senha, env.ADMIN_PASSWORD)) {
