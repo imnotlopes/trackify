@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <!-- Trackify: o ponto da esquerda é a origem (o clique), a barra é o caminho rastreado,
+       a haste desce como um funil e o ponto de baixo é a conversão. -->
+  <defs>
+    <linearGradient id="tk-haste" x1="21" y1="6" x2="21" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3478F6"/>
+      <stop offset="1" stop-color="#36C5E8"/>
+    </linearGradient>
+  </defs>
+  <circle cx="5.5" cy="9" r="3" fill="#36C5E8"/>
+  <rect x="11.5" y="6" width="25" height="6" rx="3" fill="#3478F6"/>
+  <rect x="18" y="6" width="6" height="21" rx="3" fill="url(#tk-haste)"/>
+  <circle cx="21" cy="33.5" r="3.2" fill="#36C5E8"/>
+</svg>

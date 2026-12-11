@@ -1,0 +1,121 @@
+# Trackify
+
+Rastreamento de vendas e anúncios da Meta que roda **na sua própria conta da Cloudflare, no plano grátis**. Sem mensalidade e sem depender do seu computador ligado: os dados ficam no seu banco.
+
+Painel com resumo de faturamento, gasto, lucro, ROAS e ROI, tabela de campanhas, conjuntos e anúncios da Meta, relatório de UTMs, pedidos, regras automáticas, API de Conversões e aviso de venda por notificação no celular e no computador.
+
+## O que ele faz
+
+- **Script de UTM** (`/u.js`): guarda as UTMs do anúncio, cria um id para cada visitante, registra a visita e coloca UTMs e id em todos os links de checkout. Também cria o cookie `_fbc` da Meta. Aceita back redirect com `data-back="https://..."`.
+- **Webhooks de vendas** (`/wh/<id>`): Hotmart, Stripe, Shopify, Wiapy, KashPay, lojou e um modo genérico que acha os campos sozinho (com mapa de campos opcional). Tudo que chega fica visível em "Ver o que chegou".
+- **Resumo**: faturamento bruto e líquido, gasto, lucro, ROAS, ROI, margem, vendas por pagamento, por horário, por país, reembolsos e pendentes.
+- **Meta**: gasto e métricas por conta, campanha, conjunto e anúncio (pela API de Marketing), com lucro e ROAS de cada linha. Liga, pausa e muda orçamento pelo painel.
+- **UTMs**: agrupa por campaign, content, medium, source, term ou src, com visitantes e conversão. Gerador de UTM para orgânico.
+- **Pixel e API de Conversões**: Purchase, Lead e InitiateCheckout pelo servidor, com log dos eventos enviados.
+- **Regras automáticas**: a cada 10 minutos confere as regras ligadas (pausar, ativar, mudar orçamento).
+- **Taxas, impostos e despesas**: entram no cálculo do lucro.
+- **Páginas e teste A/B**: rolagem, tempo, celular ou computador e conversão de cada página.
+- **Notificações**: aviso de venda aprovada ou pendente e resumo do dia nos horários que você escolher, no celular (Android e iPhone) e no navegador do computador.
+- **Outras moedas**: convertidas para real pelo câmbio do dia.
+
+## O que você precisa
+
+- Uma conta grátis na [Cloudflare](https://dash.cloudflare.com/sign-up)
+- [Node.js](https://nodejs.org) 18 ou mais novo
+- Para os dados da Meta: um token de acesso da API de Marketing com permissão `ads_read` (e `ads_management` se quiser pausar e mudar orçamento pelo painel)
+
+## Instalação
+
+```
+git clone https://github.com/lopesxm/trackify.git
+cd trackify
+npm install
+```
+
+1. Entre na Cloudflare (abre o navegador):
+   ```
+   npx wrangler login
+   ```
+2. Crie o banco e copie o `database_id` que aparecer para o `wrangler.toml`, no lugar de `COLE-AQUI-O-DATABASE-ID`:
+   ```
+   npx wrangler d1 create trackify
+   ```
+3. Crie as tabelas:
+   ```
+   npm run banco
+   ```
+4. Defina a senha do painel (você digita quando pedir):
+   ```
+   npx wrangler secret put ADMIN_PASSWORD
+   ```
+5. Gere a chave das notificações:
+   ```
+   node scripts/gerar-vapid.mjs | npx wrangler secret put VAPID_PRIVADA
+   ```
+   No `wrangler.toml`, troque `VAPID_CONTATO` pelo seu e-mail (`mailto:voce@seudominio.com`).
+6. Publique:
+   ```
+   npm run deploy
+   ```
+
+O painel fica em `https://trackify.<sua-conta>.workers.dev/painel/`. Se o seu domínio estiver na Cloudflare, dá para usar um subdomínio seu (por exemplo `t.seudominio.com.br`) em Workers, Settings, Domains.
+
+### Token da Meta
+
+Cole o token na tela **Meta** do painel, ou guarde como segredo:
+```
+npx wrangler secret put META_ACCESS_TOKEN
+```
+
+## Como usar
+
+### 1. Script nas suas páginas
+
+Coloque antes do `</head>` de todas as páginas (troque pelo seu endereço):
+
+```html
+<script src="https://trackify.<sua-conta>.workers.dev/u.js" async></script>
+```
+
+Com back redirect:
+
+```html
+<script src="https://trackify.<sua-conta>.workers.dev/u.js" data-back="https://seusite.com/oferta-especial" async></script>
+```
+
+Em botões que abrem o checkout por JavaScript, use `location.href = rp.link("https://checkout...")` para levar as UTMs junto.
+
+### 2. Webhook da plataforma de vendas
+
+Em **Integrações**, crie um webhook, escolha a plataforma e copie o endereço `/wh/<id>` para a plataforma de pagamento. A primeira venda aparece em "Ver o que chegou".
+
+### 3. Avisos de venda no celular
+
+1. Abra o painel no celular.
+2. Adicione à tela de início (no iPhone: Compartilhar, Adicionar à Tela de Início; no Android: menu do Chrome, Adicionar à tela inicial).
+3. Abra pelo ícone, vá em **Notificações** e toque em **Ativar avisos neste aparelho**.
+
+No computador, basta ativar no navegador. Use "Mandar notificação de teste" para conferir. No iPhone precisa do iOS 16.4 ou mais novo.
+
+## Testar no computador
+
+```
+cp .dev.vars.example .dev.vars
+npm run banco:local
+npm run dev
+```
+
+Painel em http://localhost:8787/painel/ com a senha que está no `.dev.vars`.
+
+## Limites do plano grátis da Cloudflare
+
+100 mil requisições por dia no Worker e 5 GB no banco D1. Para a maioria das operações isso sobra. Se passar, o plano pago custa US$ 5 por mês.
+
+## Regras importantes
+
+- O status de um pedido nunca "volta": um "pendente" atrasado não desfaz um "aprovado".
+- Se o checkout manda UTMs, valem as dele. Se não manda, valem as da visita, achada pelo id do visitante.
+
+## Licença
+
+MIT

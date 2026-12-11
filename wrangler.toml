@@ -1,0 +1,28 @@
+# Trackify: rastreamento de vendas e anúncios da Meta, rodando na Cloudflare (plano grátis).
+name = "trackify"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+# Painel e script de UTM (arquivos estáticos)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Banco D1: troque o database_id pelo que aparecer no "npx wrangler d1 create trackify"
+[[d1_databases]]
+binding = "DB"
+database_name = "trackify"
+database_id = "COLE-AQUI-O-DATABASE-ID"
+migrations_dir = "migrations"
+
+[vars]
+# Contato que vai na assinatura das notificações (exigido pela Apple e pelo Google).
+# Use "mailto:seu@email.com" ou o endereço do seu site.
+VAPID_CONTATO = "mailto:voce@exemplo.com"
+
+[observability]
+enabled = true
+
+# Regras automáticas e resumos agendados (a cada 10 minutos)
+[triggers]
+crons = ["*/10 * * * *"]

@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#101827">
+<title>Trackify</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,600,700&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+
+<!-- ===== Login ===== -->
+<div id="login" class="login" hidden>
+  <form id="form-login" class="login-cartao">
+    <div class="marca marca-login"><img src="logo.svg" alt="" width="36" height="36"><span>Trackify</span></div>
+    <p class="assinatura">Da origem à conversão.</p>
+    <label>Senha <input type="password" name="senha" autocomplete="current-password" required autofocus></label>
+    <button type="submit" class="btn">Entrar</button>
+    <p class="erro" id="login-erro"></p>
+  </form>
+</div>
+
+<!-- ===== App ===== -->
+<div id="app" class="app" hidden>
+  <aside class="sidebar" id="sidebar">
+    <div class="marca"><img src="logo.svg" alt="" width="32" height="32"><span>Trackify</span></div>
+    <nav id="abas" class="menu">
+      <span class="menu-grupo">Dashboards</span>
+      <button data-aba="dashboard"><i data-i="dashboard"></i><span>Resumo</span></button>
+      <button data-aba="meta"><i data-i="infinito"></i><span>Meta</span></button>
+      <button data-aba="utms"><i data-i="link"></i><span>UTMs</span></button>
+      <span class="menu-grupo">Ferramentas</span>
+      <button data-aba="regras"><i data-i="raio"></i><span>Regras</span></button>
+      <button data-aba="taxas"><i data-i="porcento"></i><span>Taxas</span></button>
+      <button data-aba="despesas"><i data-i="recibo"></i><span>Despesas</span></button>
+      <button data-aba="relatorios"><i data-i="arquivo"></i><span>Relatórios</span></button>
+      <span class="menu-grupo">Rastreamento</span>
+      <button data-aba="pedidos"><i data-i="carrinho"></i><span>Pedidos</span></button>
+      <button data-aba="eventos"><i data-i="enviar"></i><span>Eventos</span></button>
+      <button data-aba="paginas"><i data-i="cursor"></i><span>Páginas</span></button>
+      <span class="menu-grupo">Configurações</span>
+      <button data-aba="integracoes"><i data-i="plug"></i><span>Integrações</span></button>
+      <button data-aba="notificacoes"><i data-i="sino"></i><span>Notificações</span></button>
+    </nav>
+    <div class="perfil">
+      <span class="avatar">A</span>
+      <span class="perfil-nome">Admin<small>Administrador</small></span>
+      <button id="sair" class="icone-btn" title="Sair"><i data-i="sair"></i></button>
+    </div>
+  </aside>
+  <div class="veu" id="veu"></div>
+
+  <div class="conteudo">
+    <header class="topo">
+      <button class="icone-btn so-celular" id="abrir-menu" title="Menu"><i data-i="menu"></i></button>
+      <form class="busca" id="form-busca">
+        <i data-i="busca"></i>
+        <input type="search" id="busca" placeholder="Buscar" autocomplete="off">
+        <kbd>/</kbd>
+      </form>
+      <span class="online" id="online"><span class="ponto"></span>Online</span>
+      <div class="periodo">
+        <i data-i="calendario"></i>
+        <select id="f-periodo">
+          <option value="hoje">Hoje</option>
+          <option value="ontem">Ontem</option>
+          <option value="7">Últimos 7 dias</option>
+          <option value="30" selected>Últimos 30 dias</option>
+          <option value="mes">Este mês</option>
+          <option value="mespassado">Mês passado</option>
+          <option value="90">Últimos 90 dias</option>
+          <option value="custom">Personalizado</option>
+        </select>
+        <i data-i="baixo" class="periodo-seta"></i>
+      </div>
+      <span class="datas" id="datas" hidden><input type="date" id="f-de"><input type="date" id="f-ate"></span>
+      <div class="sino-box">
+        <button class="icone-btn" id="sino" title="Últimas vendas"><i data-i="sino"></i><span class="badge" id="sino-badge" hidden></span></button>
+        <div class="dropdown" id="sino-lista" hidden></div>
+      </div>
+      <span class="avatar avatar-topo">A</span>
+    </header>
+
+    <main>
+      <!-- Resumo (+ jornada e páginas) -->
+      <section data-sec="dashboard">
+        <div class="cartao resumo-topo">
+          <div class="cartao-topo">
+            <h2>Resumo</h2>
+            <div class="resumo-acoes"><span class="nota" id="atualizado"></span><button class="btn" id="atualizar">Atualizar</button></div>
+          </div>
+          <div class="resumo-filtros">
+            <label>Conta de Anúncio <select id="d-conta" disabled title="Aparece quando a conta da Meta for conectada"><option value="">Qualquer</option></select></label>
+            <label>Fonte de Tráfego <select id="d-fonte"><option value="">Qualquer</option></select></label>
+            <label>Plataforma <select id="d-plataforma"><option value="">Qualquer</option></select></label>
+            <label>Produto <select id="d-produto"><option value="">Qualquer</option></select></label>
+          </div>
+        </div>
+        <div class="dgrid" id="dgrid"></div>
+      </section>
+
+      <!-- Meta -->
+      <section data-sec="meta" hidden>
+        <div class="cabeca"><div><h1>Meta</h1><p class="sub">Gasto da Meta cruzado com as vendas de cada conta, campanha, conjunto e anúncio.</p></div>
+          <div class="cabeca-acoes"><span class="nota" id="meta-atualizado"></span><button class="btn btn-sec" id="meta-atualizar">Atualizar</button></div></div>
+        <div class="seg seg-grande" id="meta-nivel">
+          <button data-n="contas">Contas</button>
+          <button data-n="campanhas" class="ativo">Campanhas</button>
+          <button data-n="conjuntos">Conjuntos</button>
+          <button data-n="anuncios">Anúncios</button>
+        </div>
+        <div class="filtros-u">
+          <label>Conta <select id="meta-conta"><option value="">Todas</option></select></label>
+          <label>Produto <select id="meta-produto"><option value="">Qualquer</option></select></label>
+          <label>Status <select id="meta-status">
+            <option value="">Com gasto ou ativos</option><option value="ativos">Ativos</option><option value="pausados">Pausados</option><option value="todos">Todos</option>
+          </select></label>
+          <label>Nome <input type="search" id="meta-q" placeholder="Filtrar por nome"></label>
+        </div>
+        <p class="aviso" id="meta-semrastreio" hidden></p>
+        <div class="cartao conectar" id="meta-desconectado" hidden>
+          <span class="conectar-ic"><i data-i="infinito"></i></span>
+          <div><h2>Conecte a sua conta da Meta</h2><p class="sub">Com o token, o gasto de cada campanha, conjunto e anúncio aparece aqui ao lado das vendas, e as regras passam a funcionar.</p></div>
+          <button class="btn" data-ir="integracoes" data-tab="anuncios">Conectar</button>
+        </div>
+        <p class="erro" id="meta-erro"></p>
+        <div class="tabela tabela-meta" id="meta-box"><table id="t-meta"></table></div>
+      </section>
+
+      <!-- Relatório de UTMs -->
+      <section data-sec="utms" hidden>
+        <div class="cabeca"><div><h1>UTMs</h1><p class="sub">Vendas, visitantes e gasto por UTM. O gasto vem da Meta pelo id que vai dentro da UTM.</p></div>
+          <button class="btn btn-sec" id="utms-csv"><i data-i="baixar"></i>Exportar CSV</button></div>
+        <div class="seg seg-grande" id="f-por">
+          <button data-por="utm_campaign" class="ativo">Campanha</button>
+          <button data-por="utm_medium">Conjunto</button>
+          <button data-por="utm_content">Anúncio</button>
+          <button data-por="utm_source">Origem</button>
+          <button data-por="utm_term">Posicionamento</button>
+          <button data-por="src">src</button>
+        </div>
+        <div class="filtros-u">
+          <label>Produto <select id="utms-produto"><option value="">Qualquer</option></select></label>
+          <label>Nome <input type="search" id="utms-q" placeholder="Filtrar pela UTM"></label>
+        </div>
+        <div class="tabela"><table id="t-utms"></table></div>
+      </section>
+
+      <!-- Regras -->
+      <section data-sec="regras" hidden>
+        <div class="cabeca"><div><h1>Regras</h1><p class="sub">Ligam, pausam ou mudam o orçamento sozinhas na Meta. Conferidas a cada 10 minutos.</p></div>
+          <button class="btn" id="regra-nova"><i data-i="mais"></i>Criar regra</button></div>
+        <p class="aviso" id="regras-semmeta" hidden>As regras só rodam com a conta da Meta conectada. <button class="link" data-ir="integracoes" data-tab="anuncios">Conectar agora</button></p>
+        <div class="tabela"><table id="t-regras"></table></div>
+        <h2 class="titulo-secao">Histórico de execuções</h2>
+        <div class="tabela"><table id="t-regras-log"></table></div>
+      </section>
+
+      <!-- Taxas -->
+      <section data-sec="taxas" hidden>
+        <div class="cabeca"><div><h1>Taxas</h1><p class="sub">Entram no cálculo do lucro do Resumo, da Meta, das UTMs, das regras e dos relatórios.</p></div></div>
+        <div class="grade-2">
+          <form class="cartao" id="form-imposto">
+            <h2>Imposto</h2>
+            <div class="grade">
+              <label>Imposto sobre as vendas <small>% do faturamento bruto</small><span class="campo-sufixo"><input name="imposto_vendas" inputmode="decimal" placeholder="0"><b>%</b></span></label>
+              <label>Imposto sobre o gasto na Meta <small>% do valor gasto em anúncios</small><span class="campo-sufixo"><input name="imposto_meta" inputmode="decimal" placeholder="0"><b>%</b></span></label>
+            </div>
+            <p class="nota">Ex.: Simples Nacional sobre as vendas; e os impostos que a Meta cobra no Brasil sobre o gasto (confira o percentual na sua fatura).</p>
+            <button class="btn" type="submit">Salvar</button> <span class="ok-salvo" id="imposto-ok"></span>
+          </form>
+          <form class="cartao" id="form-adicionais">
+            <h2>Taxas adicionais</h2>
+            <p class="sub">Antecipação, gateway, comissão de afiliado. Percentual do faturamento e/ou valor fixo por venda.</p>
+            <div id="lista-adicionais" class="lista-linhas"></div>
+            <button class="btn btn-sec" type="button" id="adicional-mais"><i data-i="mais"></i>Adicionar taxa</button>
+            <div class="rodape-form"><button class="btn" type="submit">Salvar</button> <span class="ok-salvo" id="adicionais-ok"></span></div>
+          </form>
+        </div>
+        <form class="cartao" id="form-custos" style="margin-top:16px">
+          <h2>Custo de produtos</h2>
+          <p class="sub">Quanto custa entregar cada venda (frete, impressão, app). Descontado do lucro em cada venda aprovada.</p>
+          <div class="tabela tabela-plana"><table id="t-custos"></table></div>
+          <div class="rodape-form"><button class="btn" type="submit">Salvar</button> <span class="ok-salvo" id="custos-ok"></span></div>
+        </form>
+      </section>
+
+      <!-- Despesas -->
+      <section data-sec="despesas" hidden>
+        <div class="cabeca"><div><h1>Despesas</h1><p class="sub">Ferramentas, equipe, assinaturas. Descontadas do lucro no dia em que caem.</p></div>
+          <button class="btn" id="despesa-nova"><i data-i="mais"></i>Adicionar despesa</button></div>
+        <div class="kpis kpis-mini" id="kpis-despesas"></div>
+        <div class="filtros-u">
+          <label>Categoria <select id="desp-cat"><option value="">Todas</option></select></label>
+          <label>Descrição <input type="search" id="desp-q" placeholder="Buscar"></label>
+        </div>
+        <div class="tabela"><table id="t-despesas"></table></div>
+      </section>
+
+      <!-- Relatórios -->
+      <section data-sec="relatorios" hidden>
+        <div class="cabeca"><div><h1>Relatórios</h1><p class="sub">Resultado do período dia a dia ou hora a hora, com gasto, impostos, taxas e despesas.</p></div>
+          <div class="cabeca-acoes">
+            <button class="btn btn-sec" id="rel-csv"><i data-i="baixar"></i>Exportar CSV</button>
+            <button class="btn btn-sec" id="exportar-rel"><i data-i="baixar"></i>Exportar pedidos</button>
+          </div></div>
+        <div class="filtros-u">
+          <div class="seg" id="rel-por"><button data-por="dia" class="ativo">Por dia</button><button data-por="hora">Por hora</button></div>
+          <label>Produto <select id="rel-produto"><option value="">Qualquer</option></select></label>
+        </div>
+        <div class="tabela"><table id="t-dias"></table></div>
+        <div class="cartao horarios-cartao" style="margin-top:16px">
+          <div class="cartao-topo"><h2>Vendas por dia da semana e hora</h2><span class="nota" id="horarios-resumo"></span></div>
+          <div class="horarios" id="horarios"></div>
+        </div>
+      </section>
+
+      <!-- Pedidos -->
+      <section data-sec="pedidos" hidden>
+        <div class="cabeca"><div><h1>Pedidos</h1><p class="sub">Todos os pedidos que chegaram dos checkouts. Clique num pedido para ver a jornada.</p></div>
+          <button class="btn btn-sec" id="exportar"><i data-i="baixar"></i>Exportar CSV</button></div>
+        <div class="kpis kpis-mini" id="kpis-pedidos"></div>
+        <div class="filtros">
+          <div class="seg" id="f-status">
+            <button data-st="todos" class="ativo">Todos</button>
+            <button data-st="aprovado">Aprovados</button>
+            <button data-st="pendente">Pendentes</button>
+            <button data-st="recusado">Recusados</button>
+            <button data-st="reembolsado">Reembolsos</button>
+            <button data-st="chargeback">Chargeback</button>
+            <button data-st="abandonado">Abandonados</button>
+          </div>
+          <div class="busca busca-local"><i data-i="busca"></i><input type="search" id="f-q" placeholder="E-mail, produto, campanha, anúncio..."></div>
+        </div>
+        <div class="tabela"><table id="t-pedidos"></table></div>
+        <p class="vazio" id="pedidos-vazio" hidden>Nenhum pedido nesse período.</p>
+      </section>
+
+      <!-- Eventos (API de Conversões) -->
+      <section data-sec="eventos" hidden>
+        <div class="cabeca"><div><h1>Eventos</h1><p class="sub">O que o servidor mandou para a Meta pela API de Conversões e o que ela respondeu.</p></div></div>
+        <div class="filtros-u">
+          <label>Pixel <select id="ev-pixel"><option value="">Todos</option></select></label>
+          <label>Evento <select id="ev-evento"><option value="">Todos</option><option>InitiateCheckout</option><option>Lead</option><option>Purchase</option></select></label>
+        </div>
+        <p class="aviso" id="ev-sempixel" hidden>Nenhum pixel cadastrado: nada é enviado para a Meta pelo servidor. <button class="link" data-ir="integracoes" data-tab="pixel">Adicionar pixel</button></p>
+        <div class="kpis kpis-mini" id="kpis-eventos"></div>
+        <div class="cartao" style="margin-bottom:16px">
+          <div class="cartao-topo"><h2>Funil de eventos</h2><span class="nota" id="ev-desde"></span></div>
+          <div class="ev-funil" id="ev-funil"></div>
+        </div>
+        <div class="tabela"><table id="t-envios"></table></div>
+      </section>
+
+      <!-- Páginas -->
+      <section data-sec="paginas" hidden>
+        <div class="cabeca"><div><h1>Páginas</h1><p class="sub">Até onde as pessoas rolam, onde clicam, quanto cada dobra vende e qual versão vende mais.</p></div></div>
+        <div class="seg seg-grande" id="seg-paginas">
+          <button data-p="mapa" class="ativo">Mapa de calor</button>
+          <button data-p="ab">Testes A/B</button>
+        </div>
+        <div id="pg-mapa">
+          <div class="tabela"><table id="t-paginas"></table></div>
+          <p class="nota">Clique numa página para ver o mapa. Os dados vêm do script de rastreamento (Integrações &gt; UTMs); páginas sem ele não aparecem.</p>
+          <div id="mapa-detalhe" class="cartao mapa-detalhe" hidden>
+            <div class="cartao-topo">
+              <div><h2 id="mapa-titulo"></h2><p class="sub" id="mapa-resumo"></p></div>
+              <div class="seg" id="seg-aparelho"><button data-m="1" class="ativo">Celular</button><button data-m="0">Computador</button></div>
+            </div>
+            <div class="mapa-grid">
+              <div>
+                <h3>Quanto cada dobra vende</h3>
+                <div id="dobras" class="dobras"></div>
+                <h3>Mais clicados</h3>
+                <div id="mais-clicados" class="mais-clicados"></div>
+              </div>
+              <div>
+                <div class="previa-box" id="previa-box"></div>
+                <p class="nota">Pontos = cliques; linhas = quantos chegam até ali. Se a prévia ficar em branco, a página não deixa ser exibida dentro de outro site: <a id="previa-link" target="_blank" rel="noopener">abrir a página</a>. Os números ao lado continuam valendo.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="pg-ab" hidden>
+          <div id="lista-ab" class="lista-ab"></div>
+          <form id="form-ab" class="cartao">
+            <h2>Novo teste A/B</h2>
+            <p class="sub">A versão A é a página que está no anúncio. As visitas são divididas entre as versões e cada pessoa vê sempre a mesma.</p>
+            <div class="grade">
+              <label class="largo">Nome do teste <input name="nome" placeholder="Ex.: vídeo no topo x foto" required></label>
+              <label class="largo">Versão A (a página do anúncio) <input name="u0" type="url" placeholder="https://..." required></label>
+              <label class="largo">Versão B <input name="u1" type="url" placeholder="https://..." required></label>
+              <label class="largo">Versão C (opcional) <input name="u2" type="url" placeholder="https://..."></label>
+            </div>
+            <label class="check"><input type="checkbox" name="automatico" checked> Mandar mais visitas para a versão que fatura mais por visitante</label>
+            <button type="submit" class="btn">Criar teste</button>
+            <p class="erro" id="ab-erro"></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- Integrações -->
+      <section data-sec="integracoes" hidden>
+        <div class="cabeca"><div><h1>Integrações</h1><p class="sub">Conta de anúncios, checkouts, UTMs, pixel e teste das páginas.</p></div></div>
+        <div class="abas-u" id="int-abas">
+          <button data-t="anuncios" class="ativo">Anúncios</button>
+          <button data-t="webhooks">Webhooks</button>
+          <button data-t="utms">UTMs</button>
+          <button data-t="pixel">Pixel</button>
+          <button data-t="testes">Testes</button>
+        </div>
+
+        <div data-int="anuncios">
+          <div class="cartao" id="meta-conexao"></div>
+        </div>
+
+        <div data-int="webhooks" hidden>
+          <p class="sub" style="margin-bottom:14px">Um webhook por checkout. Cole a URL no painel do checkout e marque os eventos de venda.</p>
+          <div id="lista-wh" class="lista-wh"></div>
+          <form id="form-wh" class="cartao">
+            <h2>Nova integração</h2>
+            <div class="grade">
+              <label>Nome <input name="nome" placeholder="Ex.: Hotmart curso principal" required></label>
+              <label>Plataforma
+                <select name="plataforma">
+                  <option value="wiapy">Wiapy</option>
+                  <option value="hotmart">Hotmart</option>
+                  <option value="stripe">Stripe</option>
+                  <option value="kashpay">KashPay</option>
+                  <option value="lojou">lojou</option>
+                  <option value="generico">Outro checkout (genérico)</option>
+                </select>
+              </label>
+              <label>Segredo / token <small id="dica-segredo">opcional: o token que o checkout manda junto</small>
+                <input name="segredo" autocomplete="off"></label>
+            </div>
+            <details>
+              <summary>Mapa de campos (só se o genérico não achar algum dado)</summary>
+              <p class="nota">JSON com o caminho de cada campo no payload. Ex.: <code>{"valor":"data.amount","valor_centavos":true,"email":"data.customer.email"}</code>. Campos: id, status, produto, valor, valor_liquido, moeda, pagamento, email, nome, telefone, pais, utm_source até utm_term, src, sck.</p>
+              <textarea name="mapa" rows="3" placeholder='{"valor":"data.amount"}'></textarea>
+            </details>
+            <button type="submit" class="btn">Criar integração</button>
+            <p class="erro" id="wh-erro"></p>
+          </form>
+        </div>
+
+        <div data-int="utms" hidden>
+          <div class="grade-2">
+            <div class="cartao">
+              <h2>Parâmetros de URL no Meta</h2>
+              <p class="sub">No anúncio, em <em>Parâmetros de URL</em>, cole:</p>
+              <pre id="cod-meta">utm_source=FB&amp;utm_campaign={{campaign.name}}|{{campaign.id}}&amp;utm_medium={{adset.name}}|{{adset.id}}&amp;utm_content={{ad.name}}|{{ad.id}}&amp;utm_term={{placement}}</pre>
+              <button class="btn btn-sec copiar" data-de="cod-meta"><i data-i="copiar"></i>Copiar</button>
+              <p class="nota">Com o nome e o id juntos, cada venda fica ligada ao anúncio certo mesmo se você renomear, e o gasto da Meta entra na conta.</p>
+            </div>
+            <div class="cartao">
+              <h2>Script de rastreamento</h2>
+              <p class="sub">Cole antes do <code>&lt;/head&gt;</code> de cada página (landing, quiz, obrigado). Ele guarda as UTMs do anúncio, registra a visita e põe as UTMs e o id do visitante em todos os links de checkout.</p>
+              <pre id="cod-script"></pre>
+              <button class="btn btn-sec copiar" data-de="cod-script"><i data-i="copiar"></i>Copiar</button>
+              <h3>Botão que abre o checkout por JavaScript</h3>
+              <pre>location.href = rp.link("https://seu-checkout...")</pre>
+              <p class="nota"><code>data-pixel</code> também dispara InitiateCheckout e Lead no Pixel da Meta que já está na página (use só se a página ainda não dispara esses eventos). <code>data-mapa="nao"</code> desliga o mapa de calor. Num botão que não é link, ponha <code>data-checkout</code> para contar a ida ao checkout.</p>
+            </div>
+            <div class="cartao">
+              <h2>Back redirect</h2>
+              <p class="sub">Quem apertar "voltar" vai para a URL que você escolher (ex.: oferta com desconto), levando as UTMs. Basta pôr o <code>data-back</code> na mesma tag:</p>
+              <pre id="cod-back"></pre>
+              <button class="btn btn-sec copiar" data-de="cod-back"><i data-i="copiar"></i>Copiar</button>
+            </div>
+            <form id="form-gerador" class="cartao">
+              <h2>Gerador de UTM orgânica</h2>
+              <p class="sub">Bio, stories, posts, WhatsApp e e-mail. As vendas aparecem separadas em UTMs.</p>
+              <div class="grade">
+                <label class="largo">URL da página <input name="url" type="url" placeholder="https://..." required></label>
+                <label>Origem (utm_source)
+                  <input name="utm_source" list="l-origem" placeholder="instagram" required>
+                  <datalist id="l-origem"><option>instagram</option><option>tiktok</option><option>youtube</option><option>whatsapp</option><option>email</option><option>facebook</option><option>pinterest</option></datalist>
+                </label>
+                <label>Meio (utm_medium)
+                  <input name="utm_medium" list="l-meio" placeholder="bio">
+                  <datalist id="l-meio"><option>bio</option><option>stories</option><option>post</option><option>reels</option><option>direct</option><option>grupo</option><option>lista</option></datalist>
+                </label>
+                <label>Campanha (utm_campaign) <input name="utm_campaign" placeholder="black-friday"></label>
+                <label>Conteúdo (utm_content) <input name="utm_content" placeholder="video-depoimento-01"></label>
+                <label>Termo (utm_term) <input name="utm_term"></label>
+              </div>
+              <h3>Link pronto</h3>
+              <pre id="link-gerado">Preencha a URL e a origem.</pre>
+              <button type="button" class="btn btn-sec copiar" data-de="link-gerado"><i data-i="copiar"></i>Copiar</button>
+            </form>
+          </div>
+        </div>
+
+        <div data-int="pixel" hidden>
+          <div class="cabeca cabeca-mini"><p class="sub">Pixels que recebem os eventos pela API de Conversões, com o mesmo id de evento do navegador (a Meta junta os dois e não conta duas vezes).</p>
+            <button class="btn" id="pixel-novo"><i data-i="mais"></i>Adicionar Pixel</button></div>
+          <div id="lista-pixels" class="lista-wh"></div>
+        </div>
+
+        <div data-int="testes" hidden>
+          <form class="cartao" id="form-teste">
+            <h2>Testar página</h2>
+            <p class="sub">Confere se a página abre, se o script da Trackify e o Pixel estão instalados e se há links de checkout. Até 20 testes por hora.</p>
+            <div class="linha-form"><input name="url" type="url" placeholder="https://sua-pagina.com" required><button class="btn" type="submit">Testar</button></div>
+            <p class="erro" id="teste-erro"></p>
+            <div id="teste-resultado" class="teste-lista"></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Notificações -->
+      <section data-sec="notificacoes" hidden>
+        <div class="cabeca"><div><h1>Notificações</h1><p class="sub">Os avisos de venda e os resumos dos horários marcados chegam como notificação no celular e no computador, mesmo com o painel fechado.</p></div></div>
+        <form id="form-notif">
+          <div class="grade-2">
+            <div class="cartao">
+              <h2>Vendas</h2>
+              <label class="check"><input type="checkbox" name="aprovadas"> Avisar venda aprovada</label>
+              <label class="check"><input type="checkbox" name="pendentes"> Avisar venda pendente (Pix ou boleto gerado)</label>
+              <h3>Valor exibido</h3>
+              <div class="seg" id="notif-valor"><button type="button" data-v="total" class="ativo">Valor da venda</button><button type="button" data-v="liquido">Comissão (líquido)</button></div>
+              <h3>Mostrar também</h3>
+              <label class="check"><input type="checkbox" name="produto"> Nome do produto</label>
+              <label class="check"><input type="checkbox" name="campanha"> Campanha e anúncio</label>
+              <h3>Prévia</h3>
+              <div class="previa-app" id="notif-previa"></div>
+              <h3>Som no painel</h3>
+              <label class="check"><input type="checkbox" id="som-painel"> Tocar o som de venda quando entrar uma venda aprovada com o painel aberto</label>
+              <button type="button" class="btn btn-sec" id="som-ouvir"><i data-i="sino"></i>Ouvir o som</button>
+              <h3>Aparelhos que recebem os avisos</h3>
+              <p class="sub" id="app-status">No celular, adicione o painel à tela de início (no iPhone: Compartilhar, Adicionar à Tela de Início) e abra por lá. Depois toque em "Ativar avisos neste aparelho". No computador, basta ativar no navegador.</p>
+              <div class="push-web" id="push-web" hidden>
+                <p class="sub" id="push-web-txt">Receba o aviso de venda neste aparelho, mesmo com o painel fechado.</p>
+                <button type="button" class="btn btn-sec" id="push-web-btn"><i data-i="sino"></i>Ativar avisos neste aparelho</button>
+                <span class="ok-salvo" id="push-web-ok"></span>
+              </div>
+              <div class="tabela tabela-plana"><table id="t-aparelhos"></table></div>
+              <button type="button" class="btn btn-sec" id="app-teste"><i data-i="enviar"></i>Mandar notificação de teste</button>
+              <button type="button" class="btn btn-sec" id="app-teste5"><i data-i="enviar"></i>Testar 5 seguidas</button>
+              <span class="ok-salvo" id="app-teste-ok"></span>
+            </div>
+            <div class="cartao">
+              <h2>Relatórios</h2>
+              <p class="sub">Nos horários marcados chega o resumo do dia até aquela hora: vendas, faturamento, gasto e lucro.</p>
+              <div class="horas-grid" id="notif-horas"></div>
+              <h3>Prévia</h3>
+              <div class="previa-msg" id="notif-previa-rel"></div>
+            </div>
+          </div>
+          <div class="rodape-form"><button class="btn" type="submit">Salvar</button> <span class="ok-salvo" id="notif-ok"></span></div>
+        </form>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="tooltip" id="tooltip" hidden></div>
+<div class="modal" id="modal" hidden>
+  <div class="modal-caixa" role="dialog" aria-modal="true">
+    <button class="icone-btn modal-fechar" id="modal-fechar" title="Fechar"><i data-i="x"></i></button>
+    <div id="modal-corpo"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

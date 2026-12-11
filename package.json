@@ -1,0 +1,16 @@
+{
+  "name": "trackify",
+  "version": "1.0.0",
+  "description": "Rastreamento de vendas e anúncios da Meta, no seu próprio Cloudflare.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "banco": "wrangler d1 migrations apply trackify --remote",
+    "banco:local": "wrangler d1 migrations apply trackify --local"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.166.0"
+  },
+  "private": true
+}
