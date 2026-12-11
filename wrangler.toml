@@ -22,8 +22,6 @@ binding = "APP"
 id = "COLE-AQUI-O-ID-DO-KV"
 
 [vars]
-# Repositório do app Android que publica o APK pelo GitHub Actions ("dono/nome"). Deixe vazio se não usar o app.
-APP_REPO = ""
 # Contato que vai na assinatura das notificações (exigido pela Apple e pelo Google).
 # Use "mailto:seu@email.com" ou o endereço do seu site.
 VAPID_CONTATO = "mailto:voce@exemplo.com"

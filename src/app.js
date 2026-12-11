@@ -1,20 +1,13 @@
 // Distribuição do app Android sem depender de login no GitHub.
-//   POST /app/enviar  -> o GitHub Actions manda o APK recém-gerado (com o token do próprio build)
+//   POST /app/enviar  -> o GitHub Actions manda o APK recém-gerado, com a chave de envio
 //   GET  /app/versao  -> { versao, nome, data } da versão guardada
 //   GET  /app/baixar  -> o APK (Trackify.apk)
-// O token do build é conferido na API do GitHub: só quem tem acesso ao repositório do app (APP_REPO) consegue enviar.
-// Não há segredo guardado: o token do Actions vale só enquanto o build roda.
+// A chave de envio fica no segredo APP_ENVIO do Worker e no segredo de mesmo nome do repositório do app.
+// Sem ela configurada, ninguém consegue mandar APK.
+import { safeEqual } from './util.js';
 
-// Repositório do app Android que pode mandar APK, no formato "dono/nome" (APP_REPO em wrangler.toml)
-async function tokenValido(env, token) {
-  const REPO = env.APP_REPO;
-  if (!token || !REPO) return false;
-  const r = await fetch(`https://api.github.com/repos/${REPO}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trackify-worker' },
-  });
-  if (!r.ok) return false;
-  const j = await r.json();
-  return j.full_name === REPO;
+function tokenValido(env, token) {
+  return !!(token && env.APP_ENVIO && env.APP_ENVIO.length >= 32 && safeEqual(token, env.APP_ENVIO));
 }
 
 function json(obj, status = 200) {
@@ -28,11 +21,16 @@ export async function rotasApp(env, req, p) {
   if (!env.APP) return json({ versao: 0, erro: 'app Android não configurado (KV APP)' }, p === '/app/versao' ? 200 : 404);
   if (p === '/app/enviar' && req.method === 'POST') {
     const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-    if (!env.APP || !(await tokenValido(env, token))) return json({ erro: 'sem permissão' }, 403);
+    if (!env.APP || !tokenValido(env, token)) return json({ erro: 'sem permissão' }, 403);
     const versao = parseInt(req.headers.get('x-versao') || '', 10);
-    if (!versao) return json({ erro: 'falta X-Versao' }, 400);
+    if (!(versao > 0 && versao < 1e6)) return json({ erro: 'X-Versao inválida' }, 400);
+    const tamanho = Number(req.headers.get('content-length') || 0);
+    if (tamanho > 25 * 1024 * 1024) return json({ erro: 'APK grande demais (máximo 25 MB)' }, 413); // limite de valor do KV
     const apk = await req.arrayBuffer();
     if (apk.byteLength < 100000) return json({ erro: 'APK pequeno demais' }, 400);
+    if (apk.byteLength > 25 * 1024 * 1024) return json({ erro: 'APK grande demais (máximo 25 MB)' }, 413);
+    const zip = new Uint8Array(apk, 0, 4);
+    if (!(zip[0] === 0x50 && zip[1] === 0x4b && zip[2] === 0x03 && zip[3] === 0x04)) return json({ erro: 'não é um APK' }, 400);
     const meta = { versao, nome: '1.0.' + versao, data: new Date().toISOString(), bytes: apk.byteLength };
     await env.APP.put('apk', apk, { metadata: meta });
     return json({ ok: true, ...meta });

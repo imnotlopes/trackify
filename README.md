@@ -73,7 +73,12 @@ O Worker guarda e distribui o APK do app e manda o aviso de venda pelo Firebase 
    ```
    npx wrangler secret put FCM_SERVICE_ACCOUNT
    ```
-2. No `wrangler.toml`, ponha em `APP_REPO` o repositório do app (`dono/nome`). O GitHub Actions desse repositório manda cada APK novo para `/app/enviar` com o próprio token do build, e o Worker confere na API do GitHub que o token tem acesso a esse repositório.
+2. Crie a chave de envio do APK (gera uma chave aleatória, guarda no Worker e mostra para você copiar uma vez):
+   ```
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   npx wrangler secret put APP_ENVIO
+   ```
+   Cole a mesma chave no segredo `APP_ENVIO` do repositório do app (Settings, Secrets and variables, Actions). Cada build do GitHub Actions manda o APK novo para `/app/enviar` com essa chave.
 3. O APK fica em `/app/baixar` e a versão em `/app/versao`. O painel mostra o botão de baixar e, dentro do app, o de atualizar.
 
 ### Token da Meta
