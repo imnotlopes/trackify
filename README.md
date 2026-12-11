@@ -67,7 +67,7 @@ O painel fica em `https://trackify.<sua-conta>.workers.dev/painel/`. Se o seu do
 
 ### App Android (opcional)
 
-O Worker guarda e distribui o APK do app e manda o aviso de venda pelo Firebase Cloud Messaging:
+O código do app está em [imnotlopes/trackify-android](https://github.com/imnotlopes/trackify-android). O Worker guarda e distribui o APK do app e manda o aviso de venda pelo Firebase Cloud Messaging:
 
 1. Crie um projeto no [Firebase](https://console.firebase.google.com), gere uma chave da conta de serviço (Configurações do projeto, Contas de serviço) e guarde o JSON inteiro como segredo:
    ```
@@ -79,7 +79,8 @@ O Worker guarda e distribui o APK do app e manda o aviso de venda pelo Firebase 
    npx wrangler secret put APP_ENVIO
    ```
    Cole a mesma chave no segredo `APP_ENVIO` do repositório do app (Settings, Secrets and variables, Actions). Cada build do GitHub Actions manda o APK novo para `/app/enviar` com essa chave.
-3. O APK fica em `/app/baixar` e a versão em `/app/versao`. O painel mostra o botão de baixar e, dentro do app, o de atualizar.
+3. Configure o repositório do app seguindo o README dele: cada push gera o APK e manda para o seu Trackify.
+4. O APK fica em `/app/baixar` e a versão em `/app/versao`. O painel mostra o botão de baixar e, dentro do app, o de atualizar.
 
 ### Token da Meta
 
