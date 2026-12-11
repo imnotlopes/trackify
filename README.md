@@ -15,7 +15,8 @@ Painel com resumo de faturamento, gasto, lucro, ROAS e ROI, tabela de campanhas,
 - **Regras automáticas**: a cada 10 minutos confere as regras ligadas (pausar, ativar, mudar orçamento).
 - **Taxas, impostos e despesas**: entram no cálculo do lucro.
 - **Páginas e teste A/B**: rolagem, tempo, celular ou computador e conversão de cada página.
-- **Notificações**: aviso de venda aprovada ou pendente e resumo do dia nos horários que você escolher, no celular (Android e iPhone) e no navegador do computador.
+- **Notificações**: aviso de venda aprovada ou pendente e resumo do dia nos horários que você escolher. No app Android chega com som de venda, mesmo com a tela bloqueada; no iPhone e no navegador do computador, pela notificação do sistema.
+- **App Android**: o painel oferece o download do APK e avisa quando tem versão nova, com botão de atualizar dentro do próprio app.
 - **Outras moedas**: convertidas para real pelo câmbio do dia.
 
 ## O que você precisa
@@ -40,25 +41,40 @@ npm install
    ```
    npx wrangler d1 create trackify
    ```
-3. Crie as tabelas:
+3. Crie o espaço que guarda o APK do app Android e copie o `id` que aparecer para o `wrangler.toml`, no lugar de `COLE-AQUI-O-ID-DO-KV`:
+   ```
+   npx wrangler kv namespace create APP
+   ```
+4. Crie as tabelas:
    ```
    npm run banco
    ```
-4. Defina a senha do painel (você digita quando pedir):
+5. Defina a senha do painel (você digita quando pedir):
    ```
    npx wrangler secret put ADMIN_PASSWORD
    ```
-5. Gere a chave das notificações:
+6. Gere a chave das notificações:
    ```
    node scripts/gerar-vapid.mjs | npx wrangler secret put VAPID_PRIVADA
    ```
    No `wrangler.toml`, troque `VAPID_CONTATO` pelo seu e-mail (`mailto:voce@seudominio.com`).
-6. Publique:
+7. Publique:
    ```
    npm run deploy
    ```
 
 O painel fica em `https://trackify.<sua-conta>.workers.dev/painel/`. Se o seu domínio estiver na Cloudflare, dá para usar um subdomínio seu (por exemplo `t.seudominio.com.br`) em Workers, Settings, Domains.
+
+### App Android (opcional)
+
+O Worker guarda e distribui o APK do app e manda o aviso de venda pelo Firebase Cloud Messaging:
+
+1. Crie um projeto no [Firebase](https://console.firebase.google.com), gere uma chave da conta de serviço (Configurações do projeto, Contas de serviço) e guarde o JSON inteiro como segredo:
+   ```
+   npx wrangler secret put FCM_SERVICE_ACCOUNT
+   ```
+2. No `wrangler.toml`, ponha em `APP_REPO` o repositório do app (`dono/nome`). O GitHub Actions desse repositório manda cada APK novo para `/app/enviar` com o próprio token do build, e o Worker confere na API do GitHub que o token tem acesso a esse repositório.
+3. O APK fica em `/app/baixar` e a versão em `/app/versao`. O painel mostra o botão de baixar e, dentro do app, o de atualizar.
 
 ### Token da Meta
 
@@ -90,6 +106,10 @@ Em botões que abrem o checkout por JavaScript, use `location.href = rp.link("ht
 Em **Integrações**, crie um webhook, escolha a plataforma e copie o endereço `/wh/<id>` para a plataforma de pagamento. A primeira venda aparece em "Ver o que chegou".
 
 ### 3. Avisos de venda no celular
+
+No Android, instale o app e entre com a sua senha: o aparelho aparece em **Notificações** e passa a receber o aviso com som de venda.
+
+No iPhone, ou no Android sem o app:
 
 1. Abra o painel no celular.
 2. Adicione à tela de início (no iPhone: Compartilhar, Adicionar à Tela de Início; no Android: menu do Chrome, Adicionar à tela inicial).

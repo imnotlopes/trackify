@@ -15,6 +15,12 @@
 </head>
 <body>
 
+<!-- Faixa de versão nova do app Android (só aparece dentro do app) -->
+<div class="faixa-app" id="faixa-app" hidden>
+  <span id="faixa-app-txt">Tem versão nova do app.</span>
+  <button type="button" class="btn btn-p" id="faixa-app-btn"><i data-i="baixar"></i>Atualizar app</button>
+  <button type="button" class="icone-btn" id="faixa-app-x" title="Fechar"><i data-i="x"></i></button>
+</div>
 
 <!-- ===== Login ===== -->
 <div id="login" class="login" hidden>
@@ -418,7 +424,7 @@
 
       <!-- Notificações -->
       <section data-sec="notificacoes" hidden>
-        <div class="cabeca"><div><h1>Notificações</h1><p class="sub">Os avisos de venda e os resumos dos horários marcados chegam como notificação no celular e no computador, mesmo com o painel fechado.</p></div></div>
+        <div class="cabeca"><div><h1>Notificações</h1><p class="sub">Os avisos de venda chegam no app Trackify do celular, com o som de venda. Os resumos dos horários marcados chegam como notificação nos aparelhos cadastrados.</p></div></div>
         <form id="form-notif">
           <div class="grade-2">
             <div class="cartao">
@@ -435,10 +441,16 @@
               <h3>Som no painel</h3>
               <label class="check"><input type="checkbox" id="som-painel"> Tocar o som de venda quando entrar uma venda aprovada com o painel aberto</label>
               <button type="button" class="btn btn-sec" id="som-ouvir"><i data-i="sino"></i>Ouvir o som</button>
-              <h3>Aparelhos que recebem os avisos</h3>
-              <p class="sub" id="app-status">No celular, adicione o painel à tela de início (no iPhone: Compartilhar, Adicionar à Tela de Início) e abra por lá. Depois toque em "Ativar avisos neste aparelho". No computador, basta ativar no navegador.</p>
+              <h3>App no celular</h3>
+              <p class="sub" id="app-status">Instale o app Trackify no Android e entre com a sua senha: o aparelho aparece aqui e passa a receber o aviso com o som de venda, mesmo com a tela bloqueada.</p>
+              <div class="app-versao">
+                <span class="sub" id="app-versao-txt">Versão do app: conferindo...</span>
+                <button type="button" class="btn" id="app-atualizar" hidden><i data-i="baixar"></i>Atualizar app</button>
+                <a class="btn btn-sec" id="app-baixar" href="/app/baixar" hidden><i data-i="baixar"></i>Baixar o app (APK)</a>
+                <span class="ok-salvo" id="app-atualizar-ok"></span>
+              </div>
               <div class="push-web" id="push-web" hidden>
-                <p class="sub" id="push-web-txt">Receba o aviso de venda neste aparelho, mesmo com o painel fechado.</p>
+                <p class="sub" id="push-web-txt">Receba o aviso de venda também neste aparelho (iPhone ou computador), mesmo com o painel fechado.</p>
                 <button type="button" class="btn btn-sec" id="push-web-btn"><i data-i="sino"></i>Ativar avisos neste aparelho</button>
                 <span class="ok-salvo" id="push-web-ok"></span>
               </div>

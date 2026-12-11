@@ -14,6 +14,7 @@ import { rodarRegras } from './regras.js';
 import { receberWebhook, PLATAFORMAS } from './webhooks.js';
 import { estatisticasAB, scriptAB } from './ab.js';
 import { rotasDispositivos, enviarRelatorio } from './push.js';
+import { rotasApp } from './app.js';
 
 const COOKIE = 'rp_sessao';
 const SESSAO_DIAS = 30;
@@ -563,7 +564,7 @@ async function configScript(env) {
 async function relatorioAgendado(env) {
   const cfg = (await lerConfig(env, 'notificacoes', {})) || {};
   const horas = Array.isArray(cfg.horarios) ? cfg.horarios.map(Number) : [];
-  if (!horas.length || !env.VAPID_PRIVADA) return;
+  if (!horas.length || (!env.VAPID_PRIVADA && !env.FCM_SERVICE_ACCOUNT)) return;
   const agora = Date.now();
   const hBR = new Date(agora - 3 * 3600000).getUTCHours();
   const hoje = diaBR(agora);
@@ -598,6 +599,7 @@ export default {
       const wh = p.match(/^\/wh\/(wh[0-9a-z]+)$/);
       if (wh && req.method === 'POST') return await receberWebhook(env, req, wh[1], ctx);
       if (p.startsWith('/api/')) return await api(env, req, url);
+      if (p.startsWith('/app/')) { const r = await rotasApp(env, req, p); if (r) return r; }
       if (p === '/') return Response.redirect(`${url.origin}/painel/`, 302);
       return env.ASSETS.fetch(req);
     } catch (e) {

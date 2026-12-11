@@ -1167,8 +1167,9 @@
   var ultimaVendaVista = 0, somVenda = null;
   function somLigado() { try { return localStorage.getItem('tk_som') !== '0'; } catch (e) { return true; } }
   function tocarVenda(forcar) {
+    if (window.TrackifyApp && forcar !== true) return; // no app Android o som vem da própria notificação
     try {
-      if (!somVenda) somVenda = new Audio('venda.mp3?v=1');
+      if (!somVenda) somVenda = new Audio('venda.mp3?v=pix');
       somVenda.currentTime = 0;
       var p = somVenda.play(); if (p && p.catch) p.catch(function () {});
     } catch (e) {}
@@ -1776,19 +1777,19 @@
   async function carregarAparelhos() {
     var d = await api('/dispositivos');
     var t = $('#t-aparelhos');
-    if (!d.dispositivos.length) { t.replaceChildren(el('tbody', null, [el('tr', null, [el('td', { class: 'vazio', text: 'Nenhum aparelho recebendo avisos ainda.' })])])); }
+    if (!d.dispositivos.length) { t.replaceChildren(el('tbody', null, [el('tr', null, [el('td', { class: 'vazio', text: 'Nenhum aparelho com o app ainda.' })])])); }
     else tabela(t, [
-      { t: 'Aparelho', f: function (a) { return a.nome || 'Aparelho'; } },
+      { t: 'Aparelho', f: function (a) { return a.nome || 'Android'; } },
       { t: 'Cadastrado', f: function (a) { return dataHora(a.criado); } },
       { t: 'Visto por último', f: function (a) { return dataHora(a.visto); } },
       { t: '', f: function (a) {
         return botao('Remover', null, 'btn-perigo btn-p', async function () {
-          if (!window.confirm('Remover "' + (a.nome || 'Aparelho') + '"? Ele para de receber os avisos até ativar de novo.')) return;
+          if (!window.confirm('Remover "' + (a.nome || 'Android') + '"? Ele para de receber os avisos até abrir o app de novo.')) return;
           await api('/dispositivos/' + a.id, { method: 'DELETE' }); carregarAparelhos();
         });
       } },
     ], d.dispositivos);
-    if (!d.configurado) $('#app-status').textContent = 'Os avisos ainda não estão ligados no servidor (falta o segredo VAPID_PRIVADA, veja o README).';
+    if (!d.configurado) $('#app-status').textContent = 'O envio pelo Firebase ainda não está ligado no servidor (falta a chave FCM_SERVICE_ACCOUNT).';
   }
   async function testarApp(quantas) {
     var ok = $('#app-teste-ok'); ok.style.color = ''; ok.textContent = 'Enviando...';
@@ -1797,7 +1798,56 @@
       ok.style.color = r.ok ? '' : '#f87171'; ok.textContent = r.ok ? 'Enviada para ' + r.enviados + (r.enviados === 1 ? ' aparelho.' : ' aparelhos.') : 'Não foi: ' + (r.erro || 'erro');
     } catch (e) { ok.style.color = '#f87171'; ok.textContent = 'Não foi: ' + e.message; }
   }
-  // ---------- Avisos de venda por notificação (celular com o painel na tela de início e navegadores do PC) ----------
+  // ---------- Atualizar o app Android ----------
+  // Dentro do app, window.TrackifyApp.atualizar() baixa o APK novo do servidor e abre o instalador.
+  // O andamento volta por window.trackifyAtualizacao(estado, valor).
+  function versaoNoApp() {
+    try {
+      if (window.TrackifyApp.versaoCodigo) return window.TrackifyApp.versaoCodigo();
+      var m = String(window.TrackifyApp.versao() || '').match(/(\d+)$/); return m ? +m[1] : 0;
+    } catch (e) { return 0; }
+  }
+  function podeAtualizarPeloApp() { return !!(window.TrackifyApp && window.TrackifyApp.atualizar); }
+  function atualizarApp() {
+    if (!podeAtualizarPeloApp()) { window.location.href = '/app/baixar'; return; }
+    window.TrackifyApp.atualizar();
+  }
+  window.trackifyAtualizacao = function (estado, valor) {
+    var ok = $('#app-atualizar-ok'), faixa = $('#faixa-app-txt');
+    var txt = {
+      verificando: 'Conferindo a versão...',
+      atual: 'O app já está na versão mais nova' + (valor ? ' (' + valor + ')' : '') + '.',
+      baixando: 'Baixando a atualização... ' + valor + '%',
+      permissao: 'Libere "Permitir desta fonte" para o Trackify e volte ao app.',
+      instalando: 'Toque em Atualizar na tela do Android.',
+      erro: 'Não deu para atualizar: ' + valor,
+    }[estado] || estado;
+    ok.style.color = estado === 'erro' ? '#f87171' : ''; ok.textContent = txt;
+    if (!$('#faixa-app').hidden) faixa.textContent = txt;
+  };
+  async function conferirVersaoApp() {
+    var dentro = !!window.TrackifyApp;
+    $('#app-atualizar').hidden = !dentro;
+    $('#app-baixar').hidden = dentro;
+    var srv = { versao: 0 };
+    try { srv = await (await fetch('/app/versao', { cache: 'no-store' })).json(); } catch (e) {}
+    var t = $('#app-versao-txt');
+    if (!dentro) { t.textContent = srv.versao ? 'Versão mais nova do app: ' + srv.nome + '.' : 'O APK ainda não foi publicado no servidor.'; $('#app-baixar').hidden = !srv.versao; return; }
+    var minha = versaoNoApp();
+    var nova = srv.versao && srv.versao > minha;
+    t.textContent = 'Versão deste app: 1.0.' + minha + (nova ? ' · nova disponível: ' + srv.nome : ' · é a mais nova');
+    if (!podeAtualizarPeloApp()) {
+      // App antigo, ainda sem o botão: a primeira atualização é pelo navegador do celular
+      $('#app-atualizar').hidden = true;
+      t.textContent += '. Esta versão ainda não atualiza sozinha: abra ' + location.origin + '/app/baixar no navegador do celular e instale por cima.';
+      return;
+    }
+    if (nova) {
+      $('#faixa-app-txt').textContent = 'Tem versão nova do app (' + srv.nome + ').';
+      $('#faixa-app').hidden = false;
+    }
+  }
+  // ---------- Avisos pelo Web Push (iPhone na tela de início e navegadores do PC) ----------
   var ehIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   var naTelaInicio = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
   var temPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -1809,6 +1859,7 @@
   }
   async function estadoPushWeb() {
     var box = $('#push-web'), txt = $('#push-web-txt'), btn = $('#push-web-btn');
+    if (window.TrackifyApp) { box.hidden = true; return; } // no app Android o aviso já vem pelo Firebase
     box.hidden = false;
     if (ehIOS && !naTelaInicio) {
       btn.hidden = true;
@@ -1853,8 +1904,11 @@
     } catch (e) { ok.style.color = '#f87171'; ok.textContent = 'Não deu: ' + e.message; }
   }
   $('#push-web-btn').addEventListener('click', alternarPushWeb);
-  if (temPush) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+  if (temPush && !window.TrackifyApp) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
 
+  $('#app-atualizar').addEventListener('click', atualizarApp);
+  $('#faixa-app-btn').addEventListener('click', atualizarApp);
+  $('#faixa-app-x').addEventListener('click', function () { $('#faixa-app').hidden = true; });
 
   $('#app-teste').addEventListener('click', function () { testarApp(1); });
   $('#app-teste5').addEventListener('click', function () { testarApp(5); });
@@ -2180,6 +2234,9 @@
   async function iniciar() {
     try { await api('/eu'); } catch (e) { if (e.message !== 'login') { $('#login').hidden = false; $('#login-erro').textContent = 'Sem conexão com o servidor.'; } return; }
     $('#login').hidden = true; $('#app').hidden = false;
+    // Dentro do app Android: cadastra este aparelho para receber o aviso de venda
+    try { if (window.TrackifyApp) window.TrackifyApp.registrar(); } catch (e) {}
+    conferirVersaoApp().catch(function () {});
     marcarOnline(navigator.onLine !== false);
     try {
       var per = localStorage.getItem('tk_periodo');

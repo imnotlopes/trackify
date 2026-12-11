@@ -1,7 +1,7 @@
 // Aviso de venda pelo Web Push (padrão dos navegadores): iPhone com o painel adicionado à tela de início
 // (iOS 16.4+) e navegadores do computador. Sem serviço de terceiros: o Worker cifra a mensagem (RFC 8291,
 // aes128gcm) e assina com VAPID (RFC 8292). A chave privada fica no segredo VAPID_PRIVADA (JWK P-256).
-// A notificação toca o som padrão do aparelho.
+// O iPhone toca o som padrão de notificação; o som de venda só existe no app Android.
 
 // Contato que vai na assinatura VAPID (exigido pela Apple e pelo Google): VAPID_CONTATO em wrangler.toml
 const contato = (env) => env.VAPID_CONTATO || 'https://github.com/imnotlopes/trackify';

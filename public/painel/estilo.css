@@ -607,6 +607,15 @@ section.atualizando .tabela, section.atualizando .previa-app, section.atualizand
 .dc.pos .dc-nome, .dc.pos .dc-valor, .dc.pos .info { color: var(--verde); }
 .dc.neg .info { color: #F05264; }
 
+/* App Android: versão e botão Atualizar app */
+.app-versao { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 14px; }
+.app-versao .sub { margin: 0; }
+.faixa-app { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  background: var(--azul); color: #fff; font-weight: 600; font-size: 14px; }
+.faixa-app[hidden] { display: none; }
+.faixa-app span { flex: 1; }
+.faixa-app .btn { background: #fff; color: var(--azul); }
+.faixa-app .icone-btn { color: #fff; }
 .push-web { margin: 4px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .push-web .sub { flex-basis: 100%; margin: 0; }
 .push-web[hidden] { display: none; }

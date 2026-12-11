@@ -4,7 +4,7 @@
 
 import { UTMS, VID_RE, json, hmacHex, safeEqual, parseNum, cut, lerConfig } from './util.js';
 import { enviarParaMeta, dadosDaVisita } from './capi.js';
-import { notificarVenda } from './push.js';
+import { notificarApp } from './push.js';
 
 export const PLATAFORMAS = ['hotmart', 'stripe', 'wiapy', 'lojou', 'kashpay', 'shopify', 'generico'];
 
@@ -386,7 +386,7 @@ export async function receberWebhook(env, req, whId, ctx) {
       utm_content: notif.campanha ? utm.utm_content : null,
       quando: agora,
     };
-    notificarVenda(env, ctx, venda);
+    notificarApp(env, ctx, venda);
   }
 
   // Purchase na API de Conversões (regras de cada pixel)
