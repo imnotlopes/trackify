@@ -165,23 +165,18 @@ function filtroPedidos(url) {
 const COLS_PEDIDO = ['criado', 'status', 'produto', 'valor', 'valor_liquido', 'moeda', 'valor_brl', 'liquido_brl', 'pagamento', 'email', 'nome', 'pais',
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck', 'plataforma', 'id_externo', 'vid'];
 
-// Trava de senha: 10 erros por IP ou 50 no total em 15 minutos bloqueiam o login até a janela passar.
+// Trava de senha: cada tentativa conta antes de conferir a senha (de forma atômica, sem corrida).
+// Mais de 10 tentativas por IP em 15 minutos bloqueiam aquele IP; acertar a senha zera o contador.
+// O contador geral só deixa a resposta mais lenta, para um ataque não conseguir trancar o dono do lado de fora.
 const JANELA_LOGIN = 15 * 60000;
-async function loginTravado(env, ip) {
-  const desde = Date.now() - JANELA_LOGIN;
-  const r = (await env.DB.prepare('SELECT chave, n FROM login_falhas WHERE chave IN (?, ?) AND desde > ?')
-    .bind('ip:' + ip, 'total', desde).all().catch(() => ({ results: [] }))).results || [];
-  return r.some((x) => (x.chave === 'total' ? x.n >= 50 : x.n >= 10));
-}
-async function anotarFalha(env, ip) {
-  const agora = Date.now();
-  const sql = `INSERT INTO login_falhas (chave, n, desde) VALUES (?, 1, ?)
-    ON CONFLICT(chave) DO UPDATE SET n = CASE WHEN desde > ? THEN n + 1 ELSE 1 END, desde = CASE WHEN desde > ? THEN desde ELSE excluded.desde END`;
-  const corte = agora - JANELA_LOGIN;
-  await env.DB.batch([
-    env.DB.prepare(sql).bind('ip:' + ip, agora, corte, corte),
-    env.DB.prepare(sql).bind('total', agora, corte, corte),
-  ]).catch((e) => console.error('login_falhas', e.message));
+const SQL_TENTATIVA = `INSERT INTO login_falhas (chave, n, desde) VALUES (?, 1, ?)
+  ON CONFLICT(chave) DO UPDATE SET n = CASE WHEN desde > ? THEN n + 1 ELSE 1 END,
+    desde = CASE WHEN desde > ? THEN desde ELSE excluded.desde END
+  RETURNING n`;
+async function contarTentativa(env, chave) {
+  const agora = Date.now(), corte = agora - JANELA_LOGIN;
+  const r = await env.DB.prepare(SQL_TENTATIVA).bind(chave, agora, corte, corte).first().catch(() => null);
+  return r ? r.n : 0;
 }
 
 async function api(env, req, url) {
@@ -190,11 +185,11 @@ async function api(env, req, url) {
 
   if (rota === '/login' && metodo === 'POST') {
     const ip = req.headers.get('cf-connecting-ip') || 'local';
-    if (await loginTravado(env, ip)) return json({ erro: 'muitas tentativas, espere 15 minutos' }, 429);
+    const [porIp, geral] = await Promise.all([contarTentativa(env, 'ip:' + ip), contarTentativa(env, 'total')]);
+    if (porIp > 10) return json({ erro: 'muitas tentativas, espere 15 minutos' }, 429);
     const { senha } = await req.json().catch(() => ({}));
     if (!env.ADMIN_PASSWORD || !safeEqual(senha, env.ADMIN_PASSWORD)) {
-      await anotarFalha(env, ip);
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, geral > 50 ? 3000 : 600));
       return json({ erro: 'senha incorreta' }, 401);
     }
     await env.DB.prepare('DELETE FROM login_falhas WHERE chave = ?').bind('ip:' + ip).run().catch(() => {});
