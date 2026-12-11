@@ -173,6 +173,12 @@ const SQL_TENTATIVA = `INSERT INTO login_falhas (chave, n, desde) VALUES (?, 1, 
   ON CONFLICT(chave) DO UPDATE SET n = CASE WHEN desde > ? THEN n + 1 ELSE 1 END,
     desde = CASE WHEN desde > ? THEN desde ELSE excluded.desde END
   RETURNING n`;
+function expandirIPv6(ip) {
+  const [a, b = ''] = ip.split('::');
+  const ini = a ? a.split(':') : [], fim = b ? b.split(':') : [];
+  const meio = ip.includes('::') ? Array(8 - ini.length - fim.length).fill('0') : [];
+  return [...ini, ...meio, ...fim].map((x) => x.toLowerCase().padStart(4, '0'));
+}
 async function contarTentativa(env, chave) {
   const agora = Date.now(), corte = agora - JANELA_LOGIN;
   const r = await env.DB.prepare(SQL_TENTATIVA).bind(chave, agora, corte, corte).first()
@@ -185,7 +191,9 @@ async function api(env, req, url) {
   const metodo = req.method;
 
   if (rota === '/login' && metodo === 'POST') {
-    const ip = req.headers.get('cf-connecting-ip') || 'local';
+    let ip = req.headers.get('cf-connecting-ip') || 'local';
+    // IPv6: conta pelo bloco /64, que costuma ser de um mesmo aparelho ou rede, para não driblar a trava trocando o fim do endereço
+    if (ip.includes(':')) ip = expandirIPv6(ip).slice(0, 4).join(':') + '::/64';
     const [porIp, geral] = await Promise.all([contarTentativa(env, 'ip:' + ip), contarTentativa(env, 'total')]);
     if (porIp === null) return json({ erro: 'trava de senha indisponível: rode as migrações do banco (npm run banco)' }, 503);
     if (porIp > 10) return json({ erro: 'muitas tentativas, espere 15 minutos' }, 429);

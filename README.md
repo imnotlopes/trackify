@@ -111,6 +111,11 @@ Painel em http://localhost:8787/painel/ com a senha que está no `.dev.vars`.
 
 100 mil requisições por dia no Worker e 5 GB no banco D1. Para a maioria das operações isso sobra. Se passar, o plano pago custa US$ 5 por mês.
 
+## Segurança
+
+- Use uma senha longa no `ADMIN_PASSWORD` (16 caracteres ou mais). Depois de 10 tentativas erradas, o mesmo IP (ou o mesmo bloco IPv6) fica 15 minutos sem conseguir entrar.
+- Para uma camada a mais, crie uma regra de Rate Limiting na Cloudflare para o caminho `/api/login`.
+
 ## Regras importantes
 
 - O status de um pedido nunca "volta": um "pendente" atrasado não desfaz um "aprovado".
