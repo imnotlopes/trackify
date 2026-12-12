@@ -3,7 +3,8 @@
 // Todas já passaram pelo login (ver api() em index.js).
 
 import { json, cut, randomId, lerConfig, gravarConfig, diaBR, somaDiasBR, calcularLucro, idDoUtm, nomeDoUtm } from './util.js';
-import { tokenMeta, contasMeta, contasDisponiveis, diagnosticoToken, tabelaCompleta, gastoMeta, alterarMeta, limparCacheMeta } from './meta.js';
+import { tokenMeta, contasMeta, conexoesMeta, semToken, contasDisponiveis, diagnosticoToken, tabelaCompleta, gastoMeta, alterarMeta, limparCacheMeta } from './meta.js';
+import { listarDashboards } from './dashboards.js';
 import { executarRegra, METRICAS } from './regras.js';
 
 const FAT = 'COALESCE(valor_brl, valor)';
@@ -23,26 +24,29 @@ export function datas(url, padraoDias = 7) {
 
 function mascarar(t) { return t ? `${String(t).slice(0, 6)}…${String(t).slice(-4)}` : null; }
 
-async function despesasNoPeriodo(env, de, ate) {
+async function despesasNoPeriodo(env, de, ate, painel = null) {
   // únicas no período + mensais (todo mês no mesmo dia, a partir da data de início)
-  const rows = (await env.DB.prepare('SELECT data, tipo, valor FROM despesas WHERE data <= ?').bind(ate).all()).results;
-  const porDia = {};
+  const rows = (await env.DB.prepare(`SELECT data, tipo, valor, dash FROM despesas WHERE data <= ? ${painel ? 'AND dash = ?' : ''}`).bind(...[ate, ...(painel ? [painel.id] : [])]).all()).results;
+  const porDia = {}, itens = [];
   let total = 0;
+  const soma = (dia, r) => { porDia[dia] = (porDia[dia] || 0) + r.valor; total += r.valor; itens.push({ dia, valor: r.valor, dash: r.dash }); };
   for (const r of rows) {
     if (r.tipo === 'mensal') {
       for (let d = r.data; d <= ate; ) {
-        if (d >= de) { porDia[d] = (porDia[d] || 0) + r.valor; total += r.valor; }
+        if (d >= de) soma(d, r);
         const [y, m, dd] = d.split('-').map(Number);
         const prox = new Date(Date.UTC(y, m, Math.min(dd, 28)));
         d = prox.toISOString().slice(0, 10);
       }
-    } else if (r.data >= de) { porDia[r.data] = (porDia[r.data] || 0) + r.valor; total += r.valor; }
+    } else if (r.data >= de) soma(r.data, r);
   }
-  return { total, porDia };
+  return { total, porDia, itens };
 }
 export { despesasNoPeriodo };
 
-export async function rotasPainel(env, req, url, rota, metodo) {
+// painel: dashboard aberto (dashboards.js) ou null no consolidado
+export async function rotasPainel(env, req, url, rota, metodo, painel = null) {
+  const DASH = painel ? `AND ${painel.sqlProduto}` : '', bDash = painel ? [painel.bindProduto] : [];
   // ---------- configurações (taxas, custos, notificações) ----------
   let m = rota.match(/^\/config\/([a-z]+)$/);
   if (m && CONFIGS.includes(m[1])) {
@@ -55,7 +59,7 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     }
   }
   if (rota === '/produtos') {
-    const rows = (await env.DB.prepare(`SELECT produto, COUNT(*) n FROM pedidos WHERE produto IS NOT NULL AND status != 'abandonado' GROUP BY produto ORDER BY n DESC LIMIT 200`).all()).results;
+    const rows = (await env.DB.prepare(`SELECT produto, COUNT(*) n FROM pedidos WHERE produto IS NOT NULL AND status != 'abandonado' ${DASH} GROUP BY produto ORDER BY n DESC LIMIT 200`).bind(...bDash).all()).results;
     return json({ produtos: rows.map((r) => r.produto) });
   }
 
@@ -66,18 +70,20 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     const cat = url.searchParams.get('categoria'); if (cat) { w.push('categoria = ?'); b.push(cat); }
     const q = (url.searchParams.get('q') || '').trim(); if (q) { w.push('descricao LIKE ?'); b.push(`%${q}%`); }
     const [rows, cats] = await Promise.all([
-      env.DB.prepare(`SELECT * FROM despesas WHERE (${w.join(' AND ')}) OR (tipo = 'mensal' AND data <= ?) ORDER BY data DESC`).bind(...b, ate).all(),
+      env.DB.prepare(`SELECT * FROM despesas WHERE ((${w.join(' AND ')}) OR (tipo = 'mensal' AND data <= ?)) ${painel ? 'AND dash = ?' : ''} ORDER BY data DESC`).bind(...b, ate, ...(painel ? [painel.id] : [])).all(),
       env.DB.prepare('SELECT DISTINCT categoria FROM despesas WHERE categoria IS NOT NULL ORDER BY 1').all(),
     ]);
-    const tot = await despesasNoPeriodo(env, de, ate);
+    const tot = await despesasNoPeriodo(env, de, ate, painel);
     return json({ despesas: rows.results, categorias: cats.results.map((c) => c.categoria), total: tot.total });
   }
   if (rota === '/despesas' && metodo === 'POST') {
     const d = await req.json().catch(() => ({}));
     const valor = Number(String(d.valor ?? '').replace(',', '.'));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '') || !(valor > 0)) return json({ erro: 'informe data e valor' }, 400);
-    await env.DB.prepare('INSERT INTO despesas (data, tipo, categoria, descricao, valor, criado) VALUES (?,?,?,?,?,?)')
-      .bind(d.data, d.tipo === 'mensal' ? 'mensal' : 'unica', cut(d.categoria, 60) || null, cut(d.descricao, 200) || null, valor, Date.now()).run();
+    const dash = d.dash ? (await listarDashboards(env)).find((x) => x.id === d.dash)?.id : null;
+    if (d.dash && !dash) return json({ erro: 'esse dashboard não existe mais' }, 400);
+    await env.DB.prepare('INSERT INTO despesas (data, tipo, categoria, descricao, valor, criado, dash) VALUES (?,?,?,?,?,?,?)')
+      .bind(d.data, d.tipo === 'mensal' ? 'mensal' : 'unica', cut(d.categoria, 60) || null, cut(d.descricao, 200) || null, valor, Date.now(), dash).run();
     return json({ ok: true });
   }
   m = rota.match(/^\/despesas\/(\d+)$/);
@@ -131,29 +137,50 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     return json({ envios: rows.results, totais: tot, funil: funil.results, pagina: pg, desde: primeiro?.q || null });
   }
 
-  // ---------- Meta: conexão ----------
+  // ---------- Meta: conexão (geral ou, com ?dash=, de um dashboard) ----------
   if (rota === '/meta/status') {
-    const token = await tokenMeta(env);
-    return json({ conectado: !!token, origem: env.META_ACCESS_TOKEN ? 'secret' : token ? 'painel' : null, token: mascarar(token), contas: await contasMeta(env) });
+    const geral = await tokenMeta(env);
+    const token = painel ? painel.token || geral : geral;
+    return json({
+      conectado: !!token && (!painel || !!painel.token || painel.contas.length > 0), geral: !!geral,
+      origem: painel?.token ? 'dashboard' : env.META_ACCESS_TOKEN ? 'secret' : token ? 'painel' : null,
+      token: mascarar(token), contas: painel ? painel.contas : await contasMeta(env),
+    });
   }
   if (rota === '/meta/token' && metodo === 'POST') {
     const d = await req.json().catch(() => ({}));
-    const token = String(d.token || '').trim() || (await tokenMeta(env));
+    const novo = String(d.token || '').trim();
+    const token = novo || (painel?.token && !d.geral ? painel.token : await tokenMeta(env));
     if (!token) return json({ erro: 'cole o token' }, 400);
     let contas;
     try { contas = await contasDisponiveis(token); } catch (e) { return json({ erro: `a Meta recusou o token: ${e.message} (${await diagnosticoToken(token)})` }, 400); }
-    if (d.token) await gravarConfig(env, 'meta_token', String(d.token).trim());
-    return json({ ok: true, contas });
+    if (painel) {
+      if (novo) await env.DB.prepare('UPDATE dashboards SET meta_token = ? WHERE id = ?').bind(novo, painel.id).run();
+      else if (d.geral) await env.DB.prepare('UPDATE dashboards SET meta_token = NULL WHERE id = ?').bind(painel.id).run();
+    } else if (novo) await gravarConfig(env, 'meta_token', novo);
+    const dono = {};
+    for (const x of await listarDashboards(env)) if (!painel || x.id !== painel.id) for (const c of x.contas) dono[c.id] = x.nome;
+    return json({ ok: true, contas: contas.map((c) => ({ ...c, em_uso: dono[c.id] || null })) });
   }
   if (rota === '/meta/contas' && metodo === 'POST') {
     const d = await req.json().catch(() => ({}));
-    const contas = (Array.isArray(d.contas) ? d.contas : []).filter((c) => /^act_\d+$/.test(c.id)).map((c) => ({ id: c.id, nome: cut(c.nome, 120) }));
-    await gravarConfig(env, 'meta_contas', contas);
+    const contas = (Array.isArray(d.contas) ? d.contas : []).filter((c) => /^act_\d+$/.test(c.id))
+      .map((c) => ({ id: c.id, nome: cut(c.nome, 120), moeda: /^[A-Z]{3}$/.test(c.moeda || '') ? c.moeda : 'BRL' }));
+    if (painel) {
+      // Uma conta em dois dashboards contaria o mesmo gasto duas vezes
+      for (const x of await listarDashboards(env)) {
+        const rep = x.id !== painel.id && contas.find((c) => x.contas.some((y) => y.id === c.id));
+        if (rep) return json({ erro: `a conta ${rep.nome || rep.id} já está no dashboard ${x.nome}` }, 400);
+      }
+      await env.DB.prepare('UPDATE dashboards SET meta_contas = ? WHERE id = ?').bind(JSON.stringify(contas), painel.id).run();
+    } else await gravarConfig(env, 'meta_contas', contas);
     await limparCacheMeta(env);
     return json({ ok: true });
   }
   if (rota === '/meta' && metodo === 'DELETE') {
-    await gravarConfig(env, 'meta_token', null); await gravarConfig(env, 'meta_contas', null); await limparCacheMeta(env);
+    if (painel) await env.DB.prepare('UPDATE dashboards SET meta_token = NULL, meta_contas = NULL WHERE id = ?').bind(painel.id).run();
+    else { await gravarConfig(env, 'meta_token', null); await gravarConfig(env, 'meta_contas', null); }
+    await limparCacheMeta(env);
     return json({ ok: true });
   }
 
@@ -163,8 +190,9 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     const { de, ate, deMs, ateMs } = datas(url, 1);
     const produto = url.searchParams.get('produto') || null;
     let linhas;
-    try { linhas = await tabelaCompleta(env, nivel, de, ate, deMs, ateMs, produto); } catch (e) { return json({ erro: e.message }, 502); }
-    const semRastreio = await env.DB.prepare(`SELECT COUNT(*) n FROM pedidos WHERE status = 'aprovado' AND criado >= ? AND criado < ? AND utm_campaign IS NULL AND utm_content IS NULL`).bind(deMs, ateMs).first();
+    try { linhas = await tabelaCompleta(env, nivel, de, ate, deMs, ateMs, produto, painel); } catch (e) { return json({ erro: e.message }, 502); }
+    const erros = linhas?.erros || [];
+    const semRastreio = await env.DB.prepare(`SELECT COUNT(*) n FROM pedidos WHERE status = 'aprovado' AND criado >= ? AND criado < ? AND utm_campaign IS NULL AND utm_content IS NULL ${DASH}`).bind(deMs, ateMs, ...bDash).first();
     if (!linhas) return json({ conectado: false, sem_rastreio: semRastreio?.n || 0 });
     const st = url.searchParams.get('status');
     const q = (url.searchParams.get('q') || '').toLowerCase();
@@ -178,12 +206,12 @@ export async function rotasPainel(env, req, url, rota, metodo) {
       return l.gasto > 0 || l.efetivo === 'ACTIVE' || l.vendas > 0;
     });
     linhas.sort((a, b) => b.gasto - a.gasto || b.vendas - a.vendas);
-    return json({ conectado: true, linhas, sem_rastreio: semRastreio?.n || 0, contas: await contasMeta(env) });
+    return json({ conectado: true, linhas, sem_rastreio: semRastreio?.n || 0, erros, contas: semToken(await conexoesMeta(env, painel)) });
   }
   if (rota === '/meta/alterar' && metodo === 'POST') {
     const d = await req.json().catch(() => ({}));
     if (!/^\d+$/.test(String(d.id || ''))) return json({ erro: 'id inválido' }, 400);
-    try { await alterarMeta(env, String(d.id), { status: d.status, orcamento: d.orcamento }); } catch (e) { return json({ erro: e.message }, 400); }
+    try { await alterarMeta(env, String(d.id), { status: d.status, orcamento: d.orcamento, conta: d.conta ? String(d.conta) : null }); } catch (e) { return json({ erro: e.message }, 400); }
     return json({ ok: true });
   }
 
@@ -191,7 +219,8 @@ export async function rotasPainel(env, req, url, rota, metodo) {
   if (rota === '/regras' && metodo === 'GET') {
     const rows = (await env.DB.prepare('SELECT * FROM regras ORDER BY criado DESC').all()).results;
     const log = (await env.DB.prepare('SELECT * FROM regras_log ORDER BY quando DESC LIMIT 100').all()).results;
-    return json({ regras: rows.map((r) => { let d = {}; try { d = JSON.parse(r.dados || '{}'); } catch {} return { ...r, dados: d }; }), log, metricas: METRICAS, meta: !!(await tokenMeta(env)), contas: await contasMeta(env) });
+    const conexoes = semToken(await conexoesMeta(env));
+    return json({ regras: rows.map((r) => { let d = {}; try { d = JSON.parse(r.dados || '{}'); } catch {} return { ...r, dados: d }; }), log, metricas: METRICAS, meta: conexoes.length > 0, contas: conexoes });
   }
   if ((rota === '/regras' && metodo === 'POST') || ((m = rota.match(/^\/regras\/(rg[0-9a-z]+)$/)) && metodo === 'PUT')) {
     const d = await req.json().catch(() => ({}));
@@ -223,12 +252,12 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     const chave = porHora ? "CAST(strftime('%H', (criado - 10800000) / 1000, 'unixepoch') AS INTEGER)" : "strftime('%Y-%m-%d', (criado - 10800000) / 1000, 'unixepoch')";
     const [vend, taxas, custos] = await Promise.all([
       env.DB.prepare(`SELECT ${chave} k, produto, COUNT(*) vendas, SUM(${FAT}) bruto, SUM(${LIQ}) liquido FROM pedidos
-          WHERE status = 'aprovado' AND criado >= ? AND criado < ? ${produto ? 'AND produto = ?' : ''} GROUP BY 1, 2`).bind(...[deMs, ateMs, ...(produto ? [produto] : [])]).all(),
+          WHERE status = 'aprovado' AND criado >= ? AND criado < ? ${produto ? 'AND produto = ?' : ''} ${DASH} GROUP BY 1, 2`).bind(...[deMs, ateMs, ...(produto ? [produto] : []), ...bDash]).all(),
       lerConfig(env, 'taxas', {}), lerConfig(env, 'custos', {}),
     ]);
     let meta = null;
-    try { meta = await gastoMeta(env, de, ate); } catch (e) { meta = { erro: e.message }; }
-    const desp = await despesasNoPeriodo(env, de, ate);
+    try { meta = await gastoMeta(env, de, ate, painel); } catch (e) { meta = { erro: e.message }; }
+    const desp = await despesasNoPeriodo(env, de, ate, painel);
     const chaves = [];
     if (porHora) for (let h = 0; h < 24; h++) chaves.push(h);
     else for (let d = de; d <= ate; d = somaDiasBR(d, 1)) chaves.push(d);
@@ -244,7 +273,7 @@ export async function rotasPainel(env, req, url, rota, metodo) {
         impostos: c.impostoVendas + c.impostoMeta, taxas: c.taxas, custo_produto: v.custo,
       };
     });
-    return json({ por: porHora ? 'hora' : 'dia', de, ate, linhas, meta: meta ? (meta.erro ? { erro: meta.erro } : { conectado: true }) : { conectado: false } });
+    return json({ por: porHora ? 'hora' : 'dia', de, ate, linhas, meta: meta ? (meta.erro ? { erro: meta.erro } : { conectado: true, erros: meta.erros }) : { conectado: false } });
   }
 
   // ---------- UTMs com gasto (o gasto vem da Meta pelo id dentro da UTM) ----------
@@ -255,13 +284,13 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     const q = (url.searchParams.get('q') || '').toLowerCase();
     const [rows, taxas, custos] = await Promise.all([
       env.DB.prepare(`SELECT COALESCE(${por}, '(sem)') chave, produto, COUNT(*) vendas, SUM(${FAT}) bruto, SUM(${LIQ}) liquido
-          FROM pedidos WHERE status = 'aprovado' AND criado >= ? AND criado < ? ${produto ? 'AND produto = ?' : ''} GROUP BY 1, 2`)
-        .bind(...[deMs, ateMs, ...(produto ? [produto] : [])]).all(),
+          FROM pedidos WHERE status = 'aprovado' AND criado >= ? AND criado < ? ${produto ? 'AND produto = ?' : ''} ${DASH} GROUP BY 1, 2`)
+        .bind(...[deMs, ateMs, ...(produto ? [produto] : []), ...bDash]).all(),
       lerConfig(env, 'taxas', {}), lerConfig(env, 'custos', {}),
     ]);
     const nivel = { utm_campaign: 'campanhas', utm_medium: 'conjuntos', utm_content: 'anuncios' }[por];
     let meta = null;
-    if (nivel) { try { meta = await tabelaCompleta(env, nivel, de, ate, deMs, ateMs, produto); } catch (e) { meta = null; } }
+    if (nivel) { try { meta = await tabelaCompleta(env, nivel, de, ate, deMs, ateMs, produto, painel); } catch (e) { meta = null; } }
     const grupos = {};
     for (const r of rows.results) {
       const g = (grupos[r.chave] ||= { chave: r.chave, vendas: 0, bruto: 0, liquido: 0, custo: 0 });
@@ -291,7 +320,7 @@ export async function rotasPainel(env, req, url, rota, metodo) {
     }
     const filtradas = q ? linhas.filter((l) => String(l.chave).toLowerCase().includes(q)) : linhas;
     filtradas.sort((a, b) => (b.vendas - a.vendas) || ((b.gasto || 0) - (a.gasto || 0)));
-    return json({ por, linhas: filtradas, meta: !!meta });
+    return json({ por, linhas: filtradas, meta: !!meta, erros: meta?.erros || [] });
   }
 
   // ---------- testar página (até 20 por hora) ----------

@@ -39,7 +39,10 @@
     <div class="marca"><img src="logo.svg" alt="" width="32" height="32"><span>Trackify</span></div>
     <nav id="abas" class="menu">
       <span class="menu-grupo">Dashboards</span>
-      <button data-aba="dashboard"><i data-i="dashboard"></i><span>Resumo</span></button>
+      <button data-aba="dashboard" data-dash=""><i data-i="dashboard"></i><span>Consolidado</span></button>
+      <div class="menu-dashs" id="menu-dashs"></div>
+      <button class="menu-novo" id="dash-novo"><i data-i="mais"></i><span>Novo dashboard</span></button>
+      <span class="menu-grupo">Análise</span>
       <button data-aba="meta"><i data-i="infinito"></i><span>Meta</span></button>
       <button data-aba="utms"><i data-i="link"></i><span>UTMs</span></button>
       <span class="menu-grupo">Ferramentas</span>
@@ -71,6 +74,9 @@
         <input type="search" id="busca" placeholder="Buscar" autocomplete="off">
         <kbd>/</kbd>
       </form>
+      <label class="dash-sel" id="dash-sel" hidden><span class="dash-cor" id="dash-sel-cor"></span>
+        <select id="f-dash" aria-label="Dashboard"><option value="">Todos os produtos</option></select>
+      </label>
       <span class="online" id="online"><span class="ponto"></span>Online</span>
       <div class="periodo">
         <i data-i="calendario"></i>
@@ -99,8 +105,8 @@
       <section data-sec="dashboard">
         <div class="cartao resumo-topo">
           <div class="cartao-topo">
-            <h2>Resumo</h2>
-            <div class="resumo-acoes"><span class="nota" id="atualizado"></span><button class="btn" id="atualizar">Atualizar</button></div>
+            <h2 class="dash-titulo"><span class="dash-cor" id="dash-titulo-cor" hidden></span><span id="dash-titulo">Consolidado</span></h2>
+            <div class="resumo-acoes"><span class="nota" id="atualizado"></span><button class="btn btn-sec" id="dash-config" hidden><i data-i="ajustes"></i>Configurar</button><button class="btn" id="atualizar">Atualizar</button></div>
           </div>
           <div class="resumo-filtros">
             <label>Conta de Anúncio <select id="d-conta" disabled title="Aparece quando a conta da Meta for conectada"><option value="">Qualquer</option></select></label>
@@ -109,6 +115,8 @@
             <label>Produto <select id="d-produto"><option value="">Qualquer</option></select></label>
           </div>
         </div>
+        <div id="dash-avisos"></div>
+        <div id="consolidado" hidden></div>
         <div class="dgrid" id="dgrid"></div>
       </section>
 
@@ -131,6 +139,7 @@
           <label>Nome <input type="search" id="meta-q" placeholder="Filtrar por nome"></label>
         </div>
         <p class="aviso" id="meta-semrastreio" hidden></p>
+        <p class="aviso" id="meta-parcial" hidden></p>
         <div class="cartao conectar" id="meta-desconectado" hidden>
           <span class="conectar-ic"><i data-i="infinito"></i></span>
           <div><h2>Conecte a sua conta da Meta</h2><p class="sub">Com o token, o gasto de cada campanha, conjunto e anúncio aparece aqui ao lado das vendas, e as regras passam a funcionar.</p></div>
@@ -325,6 +334,7 @@
 
         <div data-int="anuncios">
           <div class="cartao" id="meta-conexao"></div>
+          <div class="cartao" id="meta-dashs"></div>
         </div>
 
         <div data-int="webhooks" hidden>

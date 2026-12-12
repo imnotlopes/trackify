@@ -140,9 +140,16 @@
     });
     if (r.status === 401 && caminho !== '/login') { mostrarLogin(); throw new Error('login'); }
     var d = await r.json().catch(function () { return {}; });
+    // Dashboard excluído em outro aparelho: volta para o consolidado
+    if (d.sem_dash && dashAtual) { carregarDashs().then(function () { irPara(abaAtual); }); throw new Error('login'); }
     if (!r.ok) throw new Error(d.erro || 'erro ' + r.status);
     return d;
   }
+  // ---------- dashboards (um por produto; vazio = consolidado) ----------
+  var dashs = [], dashAtual = '';
+  var ABAS_DASH = ['dashboard', 'meta', 'utms', 'relatorios', 'pedidos', 'despesas'];
+  function dashDe(id) { return dashs.filter(function (d) { return d.id === id; })[0] || null; }
+  function comDash() { return dashAtual ? '&dash=' + encodeURIComponent(dashAtual) : ''; }
   function tabela(t, cols, linhas, rodape, aoClicar) {
     t.replaceChildren();
     var tr = el('tr');
@@ -187,7 +194,7 @@
     var de = $('#f-de').value || h, ate = $('#f-ate').value || h;
     return de <= ate ? [de, ate] : [ate, de];
   }
-  function qsPeriodo() { var p = periodo(); return 'de=' + p[0] + '&ate=' + p[1]; }
+  function qsPeriodo() { var p = periodo(); return 'de=' + p[0] + '&ate=' + p[1] + (ABAS_DASH.indexOf(abaAtual) >= 0 ? comDash() : ''); }
   $('#f-periodo').addEventListener('change', function () {
     var c = this.value === 'custom';
     $('#datas').hidden = !c;
@@ -372,7 +379,7 @@
     var cols = el('div', { class: 'fluxo-cols' });
     etapas.forEach(function (e) {
       var p = e[1] == null || !base ? null : e[1] / base;
-      cols.appendChild(el('div', { class: 'fluxo-col' + (e[1] == null ? ' indisp' : ''), title: e[1] == null ? DICA_META : '' }, [
+      cols.appendChild(el('div', { class: 'fluxo-col' + (e[1] == null ? ' indisp' : ''), title: e[1] != null ? '' : e[0] === 'Cliques' ? DICA_META : 'Cadastre os sites deste dashboard em Configurar para contar as visitas.' }, [
         el('b', { text: e[0] }), el('span', { class: 'fluxo-pct', text: p == null ? NA : pct(p) }), el('small', { text: e[1] == null ? NA : inteiro(e[1]) }),
       ]));
     });
@@ -696,7 +703,7 @@
       bloco('Vendas por Produto', 'Faturamento bruto de cada produto.', listaPct((d.produtos || []).slice().sort(function (a, b) { return b.valor - a.valor; }), function (l) { return Number(l.valor || 0); }, brl), 'r2'),
       semanaBloco,
       dcard({ nome: 'Custo por Conversa', valor: NA, dica: 'Gasto ÷ conversas no WhatsApp.' + dm }),
-      dcard({ nome: 'Leads', valor: inteiro(leads), dica: 'Visitantes que enviaram um formulário nas páginas (evento Lead do script).' }),
+      dcard({ nome: 'Leads', valor: d.leads == null ? NA : inteiro(leads), dica: 'Visitantes que enviaram um formulário nas páginas (evento Lead do script).' }),
       bloco('Vendas por Posicionamento', 'utm_term das vendas aprovadas (posicionamento do anúncio).', listaPct(d.posicionamentos || [], function (l) { return l.n; }, inteiro), 'r2'),
       dcard({ nome: 'Imposto total', valor: brl((cu.impostoVendas || 0) + (cu.impostoMeta || 0)), dica: 'Imposto sobre vendas + imposto da Meta.' }),
       dcard({ nome: 'Custo por Lead', valor: temG && leads ? brl(gasto / leads) : NA, dica: 'Gasto ÷ leads.' + dm }),
@@ -767,21 +774,30 @@
   setInterval(marcarAtualizado, 30000);
 
   async function carregarDashboard() {
+    var alvo = dashAtual, dono = dashDe(alvo);
+    $('#dash-titulo').textContent = dono ? dono.nome : 'Consolidado';
+    $('#dash-titulo-cor').hidden = !dono; if (dono) $('#dash-titulo-cor').style.background = dono.cor;
+    $('#dash-config').hidden = !dono;
+    $('#consolidado').hidden = !!dono;
+    var cons = dono ? null : carregarConsolidado().catch(function (e) { if (e.message !== 'login') $('#consolidado').replaceChildren(el('p', { class: 'erro', text: 'Não deu para somar os dashboards: ' + e.message })); });
     var qs = qsPeriodo();
     ['fonte', 'plataforma', 'produto'].forEach(function (k) { var v = $('#d-' + k).value; if (v) qs += '&' + k + '=' + encodeURIComponent(v); });
     var d = await api('/resumo?' + qs);
+    if (alvo !== dashAtual) return; // trocou de dashboard enquanto carregava
+    avisosDash(d, dono);
     resumo = d; resumoEm = Date.now(); marcarAtualizado();
     preencherOpcoes('#d-fonte', d.opcoes.fontes);
     preencherOpcoes('#d-plataforma', d.opcoes.plataformas, function (v) { return NOMES_PLAT[v] || v; });
     preencherOpcoes('#d-produto', d.opcoes.produtos);
     desenharResumo(d);
+    await cons;
   }
   ['#d-fonte', '#d-plataforma', '#d-produto'].forEach(function (id) { $(id).addEventListener('change', recarregar); });
   $('#atualizar').addEventListener('click', function () { recarregar(); });
   var tResize;
   window.addEventListener('resize', function () {
     clearTimeout(tResize);
-    tResize = setTimeout(function () { if (abaAtual === 'dashboard') desenhos.forEach(function (fn) { try { fn(); } catch (e) {} }); }, 150);
+    tResize = setTimeout(function () { if (abaAtual !== 'dashboard') return; if (desenharCons && !dashAtual) desenharCons(); desenhos.forEach(function (fn) { try { fn(); } catch (e) {} }); }, 150);
   });
   function exportarPeriodo() { location.href = '/api/pedidos.csv?' + qsPeriodo() + '&status=todos&q='; }
   $('#exportar-rel').addEventListener('click', exportarPeriodo);
@@ -1143,6 +1159,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('.copiar');
     if (b) copiar($('#' + b.getAttribute('data-de')).textContent, b);
+    if (dashAtual && abaAtual === 'meta' && e.target.closest('#meta-desconectado .btn')) { abrirMetaDash(dashDe(dashAtual)); return; }
     var ir = e.target.closest('[data-ir]');
     if (ir) { if (ir.dataset.tab) abaInt = ir.dataset.tab; irPara(ir.getAttribute('data-ir')); }
   });
@@ -1244,10 +1261,11 @@
     if (atual && !vistos[atual]) ops.push(el('option', { value: atual, text: atual }));
     s.replaceChildren.apply(s, ops); s.value = atual;
   }
-  var produtosCache = null;
+  var produtosCache = {};
   async function produtos(forcar) {
-    if (!produtosCache || forcar) produtosCache = (await api('/produtos')).produtos || [];
-    return produtosCache;
+    var k = ABAS_DASH.indexOf(abaAtual) >= 0 ? dashAtual : '';
+    if (!produtosCache[k] || forcar) produtosCache[k] = (await api('/produtos' + (k ? '?dash=' + enc(k) : ''))).produtos || [];
+    return produtosCache[k];
   }
   function baixarCsv(nome, cols, linhas) {
     var e = function (v) { v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -1325,6 +1343,7 @@
     try { d = await api('/meta/tabela?' + qs); }
     catch (e) { if (e.message === 'login') throw e; $('#meta-erro').textContent = 'A Meta respondeu com erro: ' + e.message; $('#t-meta').replaceChildren(); return; }
     $('#meta-desconectado').hidden = !!d.conectado;
+    avisoParcial('#meta-parcial', d.erros);
     $('#meta-box').hidden = !d.conectado;
     var sr = $('#meta-semrastreio');
     sr.hidden = !d.sem_rastreio;
@@ -1337,16 +1356,16 @@
   }
   function orcamentoCel(l) {
     if (l.total || l.orcamento == null) return '-';
-    var txt = brl(l.orcamento) + (l.orcamento_tipo === 'total' ? ' total' : '/dia');
+    var txt = brl(l.orcamento, l.moeda) + (l.orcamento_tipo === 'total' ? ' total' : '/dia');
     if (l.orcamento_tipo !== 'diario') return txt;
     var b = el('button', { class: 'link-editar', type: 'button', title: 'Mudar o orçamento diário na Meta' }, [txt, ic('editar')]);
     b.addEventListener('click', async function (e) {
       e.stopPropagation();
-      var v = window.prompt('Novo orçamento diário de "' + l.nome + '" (R$):', fmtNum(l.orcamento));
+      var v = window.prompt('Novo orçamento diário de "' + l.nome + '" (' + (!l.moeda || l.moeda === 'BRL' ? 'R$' : l.moeda) + '):', fmtNum(l.orcamento));
       if (v == null) return;
       var n = numBR(v);
       if (!(n >= 1)) { alert('Valor inválido.'); return; }
-      try { await api('/meta/alterar', { method: 'POST', body: { id: l.id, orcamento: n } }); l.orcamento = n; desenharMeta(); }
+      try { await api('/meta/alterar', { method: 'POST', body: { id: l.id, conta: l.conta, orcamento: n } }); l.orcamento = n; desenharMeta(); }
       catch (er) { if (er.message !== 'login') alert('A Meta não aceitou: ' + er.message); }
     });
     return b;
@@ -1370,7 +1389,7 @@
         if (l.total) return vazio();
         return interruptor(l.status === 'ACTIVE', l.status === 'ACTIVE' ? 'Ativo: clique para pausar' : 'Pausado: clique para ativar', async function (ligar) {
           if (!window.confirm((ligar ? 'Ativar' : 'Pausar') + ' "' + l.nome + '" na Meta?')) return false;
-          await api('/meta/alterar', { method: 'POST', body: { id: l.id, status: ligar ? 'ACTIVE' : 'PAUSED' } });
+          await api('/meta/alterar', { method: 'POST', body: { id: l.id, conta: l.conta, status: ligar ? 'ACTIVE' : 'PAUSED' } });
           l.status = ligar ? 'ACTIVE' : 'PAUSED';
         });
       } });
@@ -1578,6 +1597,7 @@
         return { metrica: row.querySelector('[data-k=metrica]').value, op: row.querySelector('[data-k=op]').value, valor: numBR(row.querySelector('[data-k=valor]').value) };
       }).filter(function (c) { return c.metrica; });
       var contas = Array.prototype.filter.call(f.querySelectorAll('[name=conta]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+      if (!contas.length && (info.contas || []).length === 1) contas = [info.contas[0].id];
       var dados = {
         nivel: f.nivel.value, estado: f.estado.value, produto: f.produto.value || null, contas: contas,
         filtro: { modo: f.filtro_modo.value, texto: f.filtro_texto.value.trim() },
@@ -1658,6 +1678,7 @@
       { t: 'Data', f: function (x) { return ddmm(x.data) + '/' + x.data.slice(0, 4); } },
       { t: 'Descrição', k: 'descricao' },
       { t: 'Categoria', k: 'categoria' },
+      { t: 'Dashboard', f: function (x) { var d = dashDe(x.dash); return d ? etiquetaDash(d) : 'Geral'; } },
       { t: 'Tipo', f: function (x) { return el('span', { class: 'etiqueta' + (x.tipo === 'mensal' ? ' ok' : ''), text: x.tipo === 'mensal' ? 'Mensal' : 'Única' }); } },
       { t: 'Valor', num: true, f: function (x) { return brl(x.valor); } },
       { t: '', f: function (x) {
@@ -1679,12 +1700,13 @@
       '<label>Tipo <select name="tipo"><option value="unica">Única</option><option value="mensal">Mensal (repete todo mês)</option></select></label>' +
       '<label>Categoria <input name="categoria" list="l-cat-desp" placeholder="Ferramentas"><datalist id="l-cat-desp">' + cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</datalist></label>' +
       '<label>Valor <span class="campo-sufixo campo-prefixo"><b>R$</b><input name="valor" inputmode="decimal" required placeholder="0,00"></span></label>' +
-      '<label class="largo">Descrição <input name="descricao" placeholder="Ex.: Canva Pro"></label>' +
+      '<label>Dashboard <select name="dash">' + opcoes([['', 'Geral (só no consolidado)']].concat(dashs.map(function (d) { return [d.id, d.nome]; })), dashAtual) + '</select></label>' +
+      '<label>Descrição <input name="descricao" placeholder="Ex.: Canva Pro"></label>' +
       '</div><div class="rodape-form"><button class="btn" type="submit">Adicionar</button></div><p class="erro"></p>';
     f.addEventListener('submit', async function (e) {
       e.preventDefault();
       try {
-        await api('/despesas', { method: 'POST', body: { data: f.data.value, tipo: f.tipo.value, categoria: f.categoria.value.trim(), descricao: f.descricao.value.trim(), valor: numBR(f.valor.value) } });
+        await api('/despesas', { method: 'POST', body: { data: f.data.value, tipo: f.tipo.value, categoria: f.categoria.value.trim(), descricao: f.descricao.value.trim(), valor: numBR(f.valor.value), dash: f.dash.value || null } });
         fecharModal(); carregarDespesas();
       } catch (er) { f.querySelector('.erro').textContent = er.message; }
     });
@@ -1978,32 +2000,62 @@
   }
   $('#int-abas').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) mostrarInt(b.dataset.t); });
 
-  // Anúncios: conexão com a Meta
+  // Anúncios: conexão com a Meta. d = dashboard dono da conexão; sem d, é a conexão geral.
   async function carregarConexaoMeta() {
-    var box = $('#meta-conexao');
-    var s = await api('/meta/status');
+    await carregarDashs();
+    var lista = $('#meta-dashs');
+    lista.replaceChildren(el('h2', { text: 'Meta de cada dashboard' }), el('p', { class: 'sub', text: 'Cada produto pode ter as próprias contas de anúncio, com o próprio token ou com o token geral. O consolidado soma todas.' }));
+    if (!dashs.length) lista.appendChild(el('div', { class: 'wh-acoes' }, [botao('Criar dashboard', 'mais', 'btn', function () { abrirDash(null); })]));
+    dashs.forEach(function (d) {
+      var n = d.contas.length;
+      lista.appendChild(el('div', { class: 'linha-dash' }, [
+        etiquetaDash(d), el('span', { class: 'leve', text: n ? n + (n === 1 ? ' conta' : ' contas') + (d.token_proprio ? ', token próprio' : ', token geral') : 'sem conta de anúncio' }),
+        botao(n ? 'Gerenciar' : 'Conectar Meta', null, n ? 'btn-sec btn-p' : 'btn-p', function () { abrirMetaDash(d); }),
+      ]));
+    });
+    await painelConexao($('#meta-conexao'), null);
+  }
+  function rotaMeta(r, d) { return '/meta' + r + (d ? '?dash=' + enc(d.id) : ''); }
+  function abrirMetaDash(d) {
+    var box = el('div', { class: 'form-modal' }, [el('p', { class: 'nota', text: 'Carregando...' })]);
+    abrirModal(box);
+    painelConexao(box, d).catch(function (e) { box.replaceChildren(el('p', { class: 'erro', text: e.message })); });
+  }
+  // Depois de mudar a Meta: atualiza o menu e a tela de trás
+  async function metaMudou(box, d) { if (!d) return carregarConexaoMeta(); await carregarDashs(); await painelConexao(box, d); recarregar(); }
+  async function painelConexao(box, d) {
+    var s = await api(rotaMeta('/status', d));
     box.replaceChildren(el('div', { class: 'wh-topo' }, [
-      el('span', { class: 'conectar-ic' }, [ic('infinito')]), el('strong', { text: 'Meta Ads' }),
+      el('span', { class: 'conectar-ic' }, [ic('infinito')]), el('strong', { text: d ? 'Meta Ads de ' + d.nome : 'Meta Ads (conexão geral)' }),
       el('span', { class: 'etiqueta' + (s.conectado ? ' ok' : ''), text: s.conectado ? 'conectada' : 'não conectada' }),
     ]));
-    if (!s.conectado) return formToken(box);
-    box.appendChild(el('p', { class: 'nota', text: 'Token ' + s.token + (s.origem === 'secret' ? ' (guardado como secret do Worker)' : ' (guardado no banco do painel)') }));
+    if (!s.conectado) {
+      if (d && s.geral) box.appendChild(el('div', { class: 'escolha-token' }, [
+        el('p', { class: 'nota', text: 'A conexão geral já tem um token. Se ele enxerga as contas deste produto, é só escolher quais são.' }),
+        botao('Usar o token geral', null, 'btn', function () { escolherContas(box, null, [], d, true); }),
+      ]));
+      return formToken(box, false, d);
+    }
+    var onde = { secret: ' (guardado como secret do Worker)', painel: d ? ' (token geral)' : ' (guardado no banco do painel)', dashboard: ' (só deste dashboard)' }[s.origem] || '';
+    box.appendChild(el('p', { class: 'nota', text: 'Token ' + s.token + onde }));
     box.appendChild(el('h3', { text: 'Contas de anúncio usadas' }));
-    if (!s.contas.length) box.appendChild(el('p', { class: 'aviso', text: 'Nenhuma conta escolhida ainda. Clique em "Escolher contas".' }));
+    if (!s.contas.length) box.appendChild(el('p', { class: d ? 'aviso' : 'nota', text: d ? 'Nenhuma conta escolhida ainda. Clique em "Escolher contas".' : 'Nenhuma conta na conexão geral. Escolha as contas em cada dashboard.' }));
     else box.appendChild(el('ul', { class: 'lista-contas' }, s.contas.map(function (c) { return el('li', null, [el('b', { text: c.nome || c.id }), el('small', { text: c.id })]); })));
     var acoes = el('div', { class: 'wh-acoes' }, [
-      botao('Escolher contas', null, 'btn', function () { escolherContas(box, null, s.contas); }),
-      botao('Trocar token', null, 'btn-sec', function () { formToken(box, true); }),
+      botao('Escolher contas', null, 'btn', function () { escolherContas(box, null, s.contas, d); }),
+      botao(d && s.origem !== 'dashboard' ? 'Usar outro token' : 'Trocar token', null, 'btn-sec', function () { formToken(box, true, d); }),
     ]);
-    if (s.origem !== 'secret') acoes.appendChild(botao('Desconectar', null, 'btn-perigo', async function () {
-      if (!window.confirm('Desconectar a Meta? O gasto some do painel e as regras param até conectar de novo.')) return;
-      await api('/meta', { method: 'DELETE' }); carregarConexaoMeta();
+    if (d && s.origem === 'dashboard' && s.geral) acoes.appendChild(botao('Usar o token geral', null, 'btn-sec', function () { escolherContas(box, null, s.contas, d, true); }));
+    if (d || s.origem !== 'secret') acoes.appendChild(botao('Desconectar', null, 'btn-perigo', async function () {
+      if (!window.confirm(d ? 'Desconectar a Meta de ' + d.nome + '? O gasto desse produto sai do lucro até conectar de novo.' : 'Desconectar a Meta geral? O gasto some do painel e as regras param até conectar de novo.')) return;
+      await api(rotaMeta('', d), { method: 'DELETE' }); metaMudou(box, d);
     }));
     box.appendChild(acoes);
   }
-  function formToken(box, trocando) {
+  function tirarFormMeta(box) { box.querySelectorAll('.form-token, .escolher-contas, .escolha-token').forEach(function (x) { x.remove(); }); }
+  function formToken(box, trocando, d) {
     var f = el('form', { class: 'form-token' });
-    f.innerHTML = '<h3>' + (trocando ? 'Novo token' : 'Como conectar') + '</h3>' +
+    f.innerHTML = '<h3>' + (trocando ? 'Novo token' : d ? 'Conectar com um token só deste produto' : 'Como conectar') + '</h3>' +
       '<ol class="passos">' +
       '<li>Abra <b>business.facebook.com</b> &gt; Configurações do negócio &gt; Usuários &gt; <b>Usuários do sistema</b> e crie um usuário do sistema (função Administrador).</li>' +
       '<li>Em <b>Atribuir ativos</b>, dê a ele acesso às contas de anúncio com controle total (para as regras poderem pausar e mudar orçamento).</li>' +
@@ -2015,33 +2067,205 @@
       e.preventDefault();
       var b = f.querySelector('button'); b.disabled = true; b.textContent = 'Conferindo...';
       try {
-        var d = await api('/meta/token', { method: 'POST', body: { token: f.token.value.trim() } });
-        escolherContas(box, d.contas, []);
+        var r = await api(rotaMeta('/token', d), { method: 'POST', body: { token: f.token.value.trim() } });
+        escolherContas(box, r.contas, [], d);
       } catch (er) { f.querySelector('.erro').textContent = er.message; b.disabled = false; b.textContent = 'Conectar'; }
     });
-    var velho = box.querySelector('.form-token, .escolher-contas'); if (velho) velho.remove();
+    if (trocando) tirarFormMeta(box);
     box.appendChild(f);
   }
-  async function escolherContas(box, contas, atuais) {
+  async function escolherContas(box, contas, atuais, d, geral) {
     var w = el('div', { class: 'escolher-contas' }, [el('p', { class: 'nota', text: 'Buscando as contas que o token enxerga...' })]);
-    var velho = box.querySelector('.form-token, .escolher-contas'); if (velho) velho.remove();
+    tirarFormMeta(box);
     box.appendChild(w);
-    try { if (!contas) contas = (await api('/meta/token', { method: 'POST', body: {} })).contas; }
+    try { if (!contas) contas = (await api(rotaMeta('/token', d), { method: 'POST', body: geral ? { geral: true } : {} })).contas; }
     catch (e) { w.replaceChildren(el('p', { class: 'erro', text: e.message })); return; }
     var marcadas = (atuais || []).map(function (c) { return c.id; });
-    w.replaceChildren(el('h3', { text: 'Quais contas de anúncio usar?' }));
+    w.replaceChildren(el('h3', { text: d ? 'Quais contas anunciam ' + d.nome + '?' : 'Quais contas de anúncio usar na conexão geral?' }));
+    if (!d && dashs.length) w.appendChild(el('p', { class: 'nota', text: 'Marque só as contas que não são de nenhum dashboard. As dos dashboards já entram no consolidado.' }));
     if (!contas.length) { w.appendChild(el('p', { class: 'aviso', text: 'O token não enxerga nenhuma conta. Confira o passo 2 (atribuir ativos).' })); return; }
     contas.forEach(function (c) {
       var cb = el('input', { type: 'checkbox', value: c.id });
-      cb.checked = !marcadas.length || marcadas.indexOf(c.id) >= 0;
-      cb.dataset.nome = c.nome || '';
-      w.appendChild(el('label', { class: 'check' }, [cb, el('span', null, [el('b', { text: c.nome || c.id }), el('small', { class: 'leve', text: '  ' + c.id + ' · ' + (c.status || '') + (c.moeda ? ' · ' + c.moeda : '') })])]));
+      cb.checked = !c.em_uso && (marcadas.indexOf(c.id) >= 0 || (!d && !dashs.length && !marcadas.length));
+      cb.disabled = !!c.em_uso;
+      cb.dataset.nome = c.nome || ''; cb.dataset.moeda = c.moeda || '';
+      w.appendChild(el('label', { class: 'check' }, [cb, el('span', null, [el('b', { text: c.nome || c.id }),
+        el('small', { class: 'leve', text: '  ' + c.id + ' · ' + (c.status || '') + (c.moeda ? ' · ' + c.moeda : '') + (c.em_uso ? ' · já está em ' + c.em_uso : '') })])]));
     });
-    w.appendChild(botao('Salvar contas', null, 'btn', async function () {
-      var sel = Array.prototype.filter.call(w.querySelectorAll('input:checked'), function () { return true; }).map(function (i) { return { id: i.value, nome: i.dataset.nome }; });
-      await api('/meta/contas', { method: 'POST', body: { contas: sel } });
-      carregarConexaoMeta();
+    var erro = el('p', { class: 'erro' });
+    w.append(botao('Salvar contas', null, 'btn', async function () {
+      var sel = Array.prototype.map.call(w.querySelectorAll('input:checked'), function (i) { return { id: i.value, nome: i.dataset.nome, moeda: i.dataset.moeda }; });
+      try { await api(rotaMeta('/contas', d), { method: 'POST', body: { contas: sel } }); await metaMudou(box, d); }
+      catch (e) { if (e.message !== 'login') erro.textContent = e.message; }
+    }), erro);
+  }
+
+  // ---------- dashboards: menu, consolidado e configuração ----------
+  function etiquetaDash(d) { return el('span', { class: 'dash-nome' }, [el('span', { class: 'dash-cor', style: 'background:' + d.cor }), el('span', { text: d.nome })]); }
+  async function carregarDashs() {
+    dashs = (await api('/dashboards')).dashboards || [];
+    if (dashAtual && !dashDe(dashAtual)) guardarDash('');
+    desenharMenuDash();
+  }
+  function guardarDash(id) {
+    dashAtual = id || '';
+    ['#d-fonte', '#d-plataforma', '#d-produto', '#meta-conta', '#meta-produto', '#utms-produto', '#rel-produto'].forEach(function (s) { if ($(s)) $(s).value = ''; });
+    try { localStorage.setItem('tk_dash', dashAtual); } catch (e) {}
+  }
+  function desenharMenuDash() {
+    $('#menu-dashs').replaceChildren.apply($('#menu-dashs'), dashs.map(function (d) {
+      return el('button', { 'data-aba': 'dashboard', 'data-dash': d.id, title: d.nome }, [el('span', { class: 'dash-cor', style: 'background:' + d.cor }), el('span', { text: d.nome })]);
     }));
+    $('#f-dash').replaceChildren.apply($('#f-dash'), [el('option', { value: '', text: 'Todos os produtos' })].concat(dashs.map(function (d) { return el('option', { value: d.id, text: d.nome }); })));
+    marcarMenu();
+  }
+  function marcarMenu() {
+    $$('#abas button[data-aba]').forEach(function (b) { b.classList.toggle('ativa', b.dataset.aba === abaAtual && (abaAtual !== 'dashboard' || (b.dataset.dash || '') === dashAtual)); });
+    $('#f-dash').value = dashAtual;
+    $('#dash-sel').hidden = !dashs.length || ABAS_DASH.indexOf(abaAtual) < 0;
+    var d = dashDe(dashAtual); $('#dash-sel-cor').style.background = d ? d.cor : 'var(--texto2)';
+  }
+  $('#f-dash').addEventListener('change', function () { guardarDash(this.value); irPara(abaAtual); });
+  $('#dash-novo').addEventListener('click', function () { fecharMenu(); abrirDash(null); });
+  $('#dash-config').addEventListener('click', function () { var d = dashDe(dashAtual); if (d) abrirDash(d); });
+
+  function avisoParcial(sel, erros) {
+    var p = $(sel); p.hidden = !(erros && erros.length);
+    if (!p.hidden) p.textContent = 'Gasto incompleto: a Meta não respondeu para ' + erros.map(function (e) { return e.nome + ' (' + e.erro + ')'; }).join(', ') + '.';
+  }
+  function avisosDash(d, dono) {
+    var A = $('#dash-avisos'); A.replaceChildren();
+    if (dono && d.meta_erro) A.appendChild(el('p', { class: 'aviso', text: 'Gasto incompleto, o lucro pode estar maior do que o real. A Meta respondeu: ' + d.meta_erro }));
+    if (dono && !dono.contas.length) A.appendChild(el('div', { class: 'aviso aviso-acao' }, [
+      el('span', { text: 'Falta conectar a Meta deste produto para calcular o lucro.' }), botao('Conectar Meta', null, 'btn-p', function () { abrirMetaDash(dono); })]));
+  }
+
+  var diaCurto = function (iso) { return ddmm(iso); };
+  async function carregarConsolidado() {
+    var d = await api('/consolidado?' + qsPeriodo());
+    if (dashAtual) return;
+    var C = $('#consolidado'); C.replaceChildren();
+    var h = d.hoje, o = d.ontem, temL = h.lucro != null;
+    function comparar(a, b) { return el('small', { class: 'leve', text: 'ontem: ' + (a == null ? NA : b(a)) }); }
+    var lucroHoje = el('div', { class: 'hoje-lucro' + (temL ? (h.lucro < -0.004 ? ' neg' : h.lucro > 0.004 ? ' pos' : '') : '') }, [
+      el('span', { class: 'hoje-rot', text: 'Lucro de hoje' }), el('b', { text: temL ? brl(h.lucro) : NA }),
+      temL ? comparar(o.lucro, brl) : el('small', { class: 'leve', text: d.erros.length ? 'A Meta não respondeu, então falta descontar os anúncios.' : 'Conecte a Meta para descontar os anúncios.' }),
+    ]);
+    function item(n, v, ant) { return el('div', { class: 'hoje-item' }, [el('span', { class: 'hoje-rot', text: n }), el('b', { text: v }), ant]); }
+    C.appendChild(el('div', { class: 'cartao hoje' }, [lucroHoje,
+      item('Faturamento', brl(h.faturamento), comparar(o.faturamento, brl)),
+      item('Gasto com anúncios', h.gasto == null ? NA : brl(h.gasto), comparar(o.gasto, brl)),
+      item('Vendas', inteiro(h.vendas), comparar(o.vendas, inteiro))]));
+    if (d.erros.length) C.appendChild(el('p', { class: 'aviso', text: (d.meta ? 'Gasto incompleto, o lucro pode estar maior do que o real. ' : '') + 'A Meta não respondeu para: ' + d.erros.map(function (e) { return e.conta + ' (' + e.erro + ')'; }).join(', ') + '.' }));
+    if (d.meta && d.sem_meta.length) C.appendChild(el('p', { class: 'aviso', text: 'O lucro total ainda não desconta os anúncios de ' + d.sem_meta.join(', ') + ': falta conectar a Meta ' + (d.sem_meta.length === 1 ? 'desse produto.' : 'desses produtos.') }));
+
+    if (!dashs.length) {
+      C.appendChild(el('div', { class: 'cartao conectar' }, [el('span', { class: 'conectar-ic' }, [ic('dashboard')]),
+        el('div', null, [el('h2', { text: 'Crie um dashboard para cada produto' }), el('p', { class: 'sub', text: 'Cada um mostra as próprias vendas, a própria Meta e o próprio lucro. Aqui fica a soma de todos.' })]),
+        botao('Novo dashboard', 'mais', 'btn', function () { abrirDash(null); })]));
+    } else {
+      var linhas = d.linhas.map(function (l) { return derivar(Object.assign({}, l)); });
+      if (d.geral) linhas.push(derivar(Object.assign({ geral: true, nome: 'Sem dashboard' }, d.geral)));
+      var tot = derivar(Object.assign({ total: true, nome: 'Todos' }, d.total, { hoje: d.hoje }));
+      var t = el('table');
+      tabela(t, [
+        { t: 'Produto', f: function (l) {
+          if (l.total) return l.nome;
+          if (!l.geral) return etiquetaDash(l);
+          var ps = l.produtos || [];
+          return el('span', { class: 'nome-id', title: ps.map(function (p) { return p.nome + ': ' + p.vendas; }).join('\n') }, [el('span', { text: l.nome }),
+            el('small', { text: ps.length ? ps.length + (ps.length === 1 ? ' produto' : ' produtos') + ' fora dos dashboards' : 'contas e despesas gerais' })]);
+        } },
+        { t: 'Lucro hoje', num: true, f: function (l) { return l.hoje.lucro == null ? '-' : corValor(Math.abs(l.hoje.lucro) < 0.005 ? 0 : l.hoje.lucro, brl(l.hoje.lucro)); } },
+        { t: 'Lucro', num: true, f: function (l) {
+          if (l.lucro != null) return COLS.lucro.f(l);
+          if (l.total || l.geral) return '-';
+          if (l.meta === 'erro') return el('span', { class: 'neg', text: 'Meta com erro' });
+          var b = botao('Conectar Meta', null, 'btn-sec btn-p', function (e) { e.stopPropagation(); abrirMetaDash(dashDe(l.id)); });
+          b.addEventListener('keydown', function (e) { e.stopPropagation(); });
+          return b;
+        } },
+        COLS.faturamento, COLS.gasto, COLS.roas, COLS.margem, COLS.vendas, COLS.cpa,
+        { t: 'Parte do faturamento', num: true, f: function (l) { return d.total.faturamento ? pct(l.faturamento / d.total.faturamento) : '-'; } },
+      ], linhas, tot, function (l) {
+        if (l.geral) { abrirSemDash(d.geral); return; }
+        guardarDash(l.id); irPara('dashboard');
+      });
+      C.appendChild(el('div', { class: 'cartao cons-tab' }, [el('div', { class: 'cartao-topo' }, [el('h2', { text: 'Por produto no período' })]), el('div', { class: 'tabela' }, [t])]));
+    }
+    if (d.serie.length > 1 && d.serie.length <= 120) {
+      var caixa = el('div', { class: 'grafico-barras' }), k = d.meta ? 'lucro' : 'faturamento';
+      C.appendChild(el('div', { class: 'cartao' }, [el('div', { class: 'cartao-topo' }, [el('h2', { text: d.meta ? 'Lucro por dia' : 'Faturamento por dia' })]), caixa]));
+      desenharCons = function () { barras(caixa, d.serie.map(function (s) { return Number(s[k] || 0); }), d.serie.map(function (s) { return diaCurto(s.dia); }), function (v) { return v ? brl(v) : ''; }, { altura: 200, cor: d.meta ? '#28C997' : undefined }); };
+      requestAnimationFrame(desenharCons);
+    } else desenharCons = null;
+  }
+  var desenharCons = null;
+  function abrirSemDash(g) {
+    var ps = g.produtos || [];
+    var box = el('div', { class: 'form-modal' }, [el('h2', { text: 'Vendas sem dashboard' }),
+      el('p', { class: 'sub', text: ps.length ? 'Estes produtos venderam no período e ainda não estão em nenhum dashboard. Eles já contam no total.' : 'Aqui ficam só as contas de anúncio e despesas gerais.' })]);
+    if (ps.length) box.appendChild(el('ul', { class: 'lista-contas' }, ps.map(function (p) { return el('li', null, [el('b', { text: p.nome }), el('small', { text: inteiro(p.vendas) + (p.vendas === 1 ? ' venda' : ' vendas') })]); })));
+    if (ps.length) box.appendChild(el('div', { class: 'rodape-form' }, [botao('Criar dashboard com eles', 'mais', 'btn', function () { abrirDash(null, ps.map(function (p) { return p.nome; })); })]));
+    abrirModal(box);
+  }
+
+  async function abrirDash(d, sugeridos) {
+    var info = await api('/dashboards?produtos=1');
+    var cores = info.cores || [], usadas = dashs.map(function (x) { return x.cor; });
+    var cor = d ? d.cor : (cores.filter(function (c) { return usadas.indexOf(c) < 0; })[0] || cores[0]);
+    var f = el('form', { class: 'form-modal form-dash' });
+    f.innerHTML = '<h2>' + (d ? 'Configurar ' + esc(d.nome) : 'Novo dashboard') + '</h2><div class="grade">' +
+      '<label>Nome do produto <input name="nome" required maxlength="60" placeholder="Ex.: Curso de Inglês" value="' + esc(d ? d.nome : '') + '"></label>' +
+      '<div class="campo-cor"><span>Cor</span><div class="cores">' + cores.map(function (c) { return '<label title="' + c + '"><input type="radio" name="cor" value="' + c + '"' + (c === cor ? ' checked' : '') + '><span style="background:' + c + '"></span></label>'; }).join('') + '</div></div>' +
+      '<label class="largo">Palavras no nome do produto <small>separadas por vírgula. Toda venda de produto com uma delas no nome entra aqui, inclusive produtos novos</small>' +
+      '<input name="palavras" placeholder="Ex.: inglês, conversação" value="' + esc(d ? d.palavras.join(', ') : '') + '"></label>' +
+      '<label class="largo">Sites do produto <small>opcional, separados por vírgula. Servem para contar visitas e idas ao checkout</small>' +
+      '<input name="sites" placeholder="Ex.: seusite.com, outro.com/oferta" value="' + esc(d ? d.sites.join(', ') : '') + '"></label></div>' +
+      '<h3>Produtos deste dashboard</h3><p class="nota" id="dash-conta"></p><div class="busca busca-local"><input type="search" id="dash-busca" placeholder="Buscar produto" autocomplete="off"></div><div class="dash-produtos"></div>' +
+      '<div class="rodape-form"><button class="btn" type="submit">' + (d ? 'Salvar' : 'Criar dashboard') + '</button></div><p class="erro"></p>';
+    var lista = f.querySelector('.dash-produtos');
+    var escolhidos = {}; (d ? d.produtos : sugeridos || []).forEach(function (p) { escolhidos[p] = 1; });
+    function sep(v) { return v.split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+    function semAcento(s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+    function ver() {
+      var ps = sep(f.palavras.value).map(semAcento).filter(function (p) { return p.length >= 2; }), q = semAcento(f.querySelector('#dash-busca').value.trim()), n = 0;
+      lista.replaceChildren();
+      info.produtos.forEach(function (p) {
+        var outro = p.dash && (!d || p.dash !== d.id) ? dashDe(p.dash) : null, nome = semAcento(p.nome);
+        var porNome = ps.some(function (x) { return nome.indexOf(x) >= 0; });
+        // O outro dashboard fica com o produto se foi escolhido lá ou se é mais antigo; marcar aqui traz para cá
+        var auto = porNome && !escolhidos[p.nome] && !outro;
+        if (escolhidos[p.nome] || auto) n++;
+        if (q && nome.indexOf(q) < 0) return;
+        var cb = el('input', { type: 'checkbox' }); cb.checked = !!escolhidos[p.nome] || auto; cb.disabled = auto;
+        cb.addEventListener('change', function () { if (cb.checked) escolhidos[p.nome] = 1; else delete escolhidos[p.nome]; ver(); });
+        lista.appendChild(el('label', { class: 'check' }, [cb, el('span', null, [el('b', { text: p.nome }),
+          el('small', { class: 'leve', text: '  ' + inteiro(p.vendas) + (p.vendas === 1 ? ' venda' : ' vendas') + (auto ? ' · entra pela palavra' : outro ? (escolhidos[p.nome] ? ' · sai de ' : ' · está em ') + outro.nome : '') })])]));
+      });
+      f.querySelector('#dash-conta').textContent = n + (n === 1 ? ' produto entra' : ' produtos entram') + ' neste dashboard. Cada produto fica em um só, para nenhuma venda contar duas vezes.';
+    }
+    f.palavras.addEventListener('input', ver); f.querySelector('#dash-busca').addEventListener('input', ver); ver();
+    if (d) {
+      var rod = f.querySelector('.rodape-form');
+      rod.appendChild(botao(d.contas.length ? 'Meta deste produto' : 'Conectar Meta', 'infinito', 'btn-sec', function () { abrirMetaDash(d); }));
+      rod.appendChild(botao('Excluir', null, 'btn-perigo', async function () {
+        if (!window.confirm('Excluir o dashboard ' + d.nome + '? As vendas continuam no Trackify e no consolidado. A conexão da Meta dele é apagada.')) return;
+        await api('/dashboards/' + d.id, { method: 'DELETE' }); produtosCache = {}; guardarDash(''); await carregarDashs(); fecharModal(); irPara('dashboard');
+      }));
+    }
+    f.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var b = f.querySelector('button[type=submit]'); b.disabled = true;
+      var corSel = f.querySelector('[name=cor]:checked');
+      try {
+        var r = await api(d ? '/dashboards/' + d.id : '/dashboards', { method: d ? 'PUT' : 'POST', body: { nome: f.nome.value.trim(), cor: corSel ? corSel.value : cor,
+          palavras: sep(f.palavras.value), sites: sep(f.sites.value), produtos: Object.keys(escolhidos) } });
+        produtosCache = {}; await carregarDashs(); guardarDash(r.id); irPara('dashboard');
+        if (d) fecharModal(); else abrirMetaDash(dashDe(r.id));
+      } catch (er) { if (er.message !== 'login') f.querySelector('.erro').textContent = er.message; b.disabled = false; }
+    });
+    abrirModal(f);
   }
 
   // Pixel (API de Conversões)
@@ -2156,7 +2380,7 @@
     if (!document.querySelector('section[data-sec="' + aba + '"]')) aba = 'dashboard';
     abaAtual = aba;
     $('#app').classList.toggle('na-dash', aba === 'dashboard');
-    $$('#abas button').forEach(function (b) { b.classList.toggle('ativa', b.dataset.aba === aba); });
+    marcarMenu();
     $$('section[data-sec]').forEach(function (s) { s.hidden = s.dataset.sec !== aba; });
     try { localStorage.setItem('tk_aba', aba); } catch (e) {}
     fecharMenu();
@@ -2212,7 +2436,11 @@
       ver();
     });
   }
-  $('#abas').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) irPara(b.dataset.aba); });
+  $('#abas').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-aba]'); if (!b) return;
+    if (b.dataset.dash != null && b.dataset.dash !== dashAtual) { guardarDash(b.dataset.dash); $('#dgrid').replaceChildren(); $('#dash-avisos').replaceChildren(); }
+    irPara(b.dataset.aba);
+  });
   function marcarOnline(ok) {
     var o = $('#online'); o.classList.toggle('off', !ok);
     o.lastChild.textContent = ok ? 'Online' : 'Sem conexão';
@@ -2243,6 +2471,8 @@
       if (per && per !== 'custom' && $('#f-periodo').querySelector('option[value="' + per + '"]')) $('#f-periodo').value = per;
     } catch (e) {}
     var salva = null; try { salva = localStorage.getItem('tk_aba'); } catch (e) {}
+    try { dashAtual = localStorage.getItem('tk_dash') || ''; } catch (e) {}
+    try { await carregarDashs(); } catch (e) { dashAtual = ''; }
     irPara(salva || 'dashboard');
     carregarSino();
     setInterval(carregarSino, 30000);

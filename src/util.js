@@ -102,3 +102,31 @@ export function calcularLucro(cfg, { bruto = 0, liquido = 0, gasto = 0, vendas =
   const lucro = liquido - (gasto || 0) - impostoVendas - impostoMeta - taxas - custoProduto - despesas;
   return { impostoVendas, impostoMeta, taxas, custoProduto, despesas, lucro };
 }
+
+// Câmbio do dia (Banco Central Europeu, via frankfurter.dev), guardado no D1 para não buscar a cada venda.
+export async function taxaParaBRL(env, moeda) {
+  if (moeda === 'BRL') return 1;
+  if (!/^[A-Z]{3}$/.test(moeda)) return null;
+  const dia = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+  const c = await env.DB.prepare('SELECT taxa FROM cambio WHERE moeda = ? ORDER BY dia DESC LIMIT 1').bind(moeda).first();
+  const hoje = await env.DB.prepare('SELECT taxa FROM cambio WHERE moeda = ? AND dia = ?').bind(moeda, dia).first();
+  if (hoje) return hoje.taxa;
+  try {
+    const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${moeda}&symbols=BRL`, { cf: { cacheTtl: 3600 } });
+    const taxa = (await r.json())?.rates?.BRL;
+    if (taxa) {
+      await env.DB.prepare('INSERT OR REPLACE INTO cambio (moeda, dia, taxa) VALUES (?,?,?)').bind(moeda, dia, taxa).run();
+      return taxa;
+    }
+  } catch (e) { console.error('câmbio', e); }
+  // O BCE não cota moedas como o metical (MZN) ou a naira (NGN): reserva na open.er-api.com.
+  try {
+    const r = await fetch(`https://open.er-api.com/v6/latest/${moeda}`, { cf: { cacheTtl: 3600 } });
+    const taxa = (await r.json())?.rates?.BRL;
+    if (taxa) {
+      await env.DB.prepare('INSERT OR REPLACE INTO cambio (moeda, dia, taxa) VALUES (?,?,?)').bind(moeda, dia, taxa).run();
+      return taxa;
+    }
+  } catch (e) { console.error('câmbio reserva', e); }
+  return c ? c.taxa : null; // sem internet: usa a última taxa conhecida
+}

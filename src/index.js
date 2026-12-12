@@ -8,7 +8,8 @@
 
 import { UTMS, VID_RE, json, cors, randomId, hmacHex, safeEqual, diaParaMs, cut, lerConfig, gravarConfig, diaBR, calcularLucro } from './util.js';
 import { rotasPainel, datas, despesasNoPeriodo } from './painel.js';
-import { gastoMeta } from './meta.js';
+import { gastoMeta, limparCacheVelho } from './meta.js';
+import { abrirPainel, rotasDashboards } from './dashboards.js';
 import { enviarParaMeta, dadosDaVisita, pixelsAtivos } from './capi.js';
 import { rodarRegras } from './regras.js';
 import { receberWebhook, PLATAFORMAS } from './webhooks.js';
@@ -147,7 +148,7 @@ function periodo(url) {
   return [de, ate];
 }
 
-function filtroPedidos(url) {
+function filtroPedidos(url, painel) {
   const [de, ate] = periodo(url);
   const w = ['criado >= ?', 'criado < ?'];
   const b = [de, ate];
@@ -155,6 +156,7 @@ function filtroPedidos(url) {
   if (st && st !== 'todos') { w.push('status = ?'); b.push(st); } else { w.push("status != 'abandonado'"); }
   const prod = url.searchParams.get('produto');
   if (prod) { w.push('produto = ?'); b.push(prod); }
+  if (painel) { w.push(painel.sqlProduto); b.push(painel.bindProduto); }
   const q = (url.searchParams.get('q') || '').trim();
   if (q) {
     w.push('(email LIKE ? OR produto LIKE ? OR utm_campaign LIKE ? OR utm_content LIKE ? OR id_externo LIKE ?)');
@@ -215,12 +217,20 @@ async function api(env, req, url) {
   const disp = await rotasDispositivos(env, req, rota, metodo);
   if (disp) return disp;
 
-  const resp = await rotasPainel(env, req, url, rota, metodo);
+  const dsh = await rotasDashboards(env, req, url, rota, metodo);
+  if (dsh) return dsh;
+
+  // ?dash=<id>: as telas mostram só as vendas, o gasto e as despesas daquele dashboard
+  const dashId = url.searchParams.get('dash');
+  const painel = dashId ? await abrirPainel(env, dashId) : null;
+  if (dashId && !painel) return json({ erro: 'esse dashboard não existe mais', sem_dash: true }, 404);
+
+  const resp = await rotasPainel(env, req, url, rota, metodo, painel);
   if (resp) return resp;
 
   // Pedidos
   if (rota === '/pedidos' || rota === '/pedidos.csv') {
-    const { where, binds } = filtroPedidos(url);
+    const { where, binds } = filtroPedidos(url, painel);
     const csv = rota.endsWith('.csv');
     const limit = csv ? 50000 : Math.min(Number(url.searchParams.get('limit')) || 100, 500);
     const offset = csv ? 0 : Number(url.searchParams.get('offset')) || 0;
@@ -298,14 +308,19 @@ async function api(env, req, url) {
       if (!v) continue;
       if (v === '(sem)') w.push(`${col} IS NULL`); else { w.push(`${col} = ?`); fb.push(v); }
     }
+    if (painel) { w.push(painel.sqlProduto); fb.push(painel.bindProduto); }
     const P = `FROM pedidos WHERE criado >= ? AND criado < ?${w.length ? ' AND ' + w.join(' AND ') : ''}`;
     const B = [de, ate, ...fb];
     const q = (sql, binds = B) => env.DB.prepare(sql).bind(...binds);
     const grupo = (col, extra = '') => q(`SELECT COALESCE(${col}, '(sem)') chave, COUNT(*) n, SUM(${FAT}) valor ${P} AND status = 'aprovado' ${extra}
         GROUP BY 1 ORDER BY n DESC LIMIT 30`).all();
     const fonte = url.searchParams.get('fonte');
-    const fonteVis = fonte ? (fonte === '(sem)' ? ' AND utm_source IS NULL' : ' AND utm_source = ?') : '';
-    const bVis = fonte && fonte !== '(sem)' ? [de, ate, fonte] : [de, ate];
+    // Visitas não têm produto: num dashboard, valem as das páginas dele (sem páginas cadastradas, ficam de fora)
+    const site = (col) => (painel ? ` AND ${painel.sqlSite(col)}` : ''), bSite = painel ? [painel.bindSite] : [];
+    const semVisitas = painel && !painel.temSites;
+    const fonteVis = (fonte ? (fonte === '(sem)' ? ' AND utm_source IS NULL' : ' AND utm_source = ?') : '') + site('pagina');
+    const bVis = [de, ate, ...(fonte && fonte !== '(sem)' ? [fonte] : []), ...bSite];
+    const DP = painel ? `AND ${painel.sqlProduto}` : '', bDP = painel ? [painel.bindProduto] : [];
     const VIDS = `SELECT id FROM visitas WHERE visto >= ? AND visto < ?${fonteVis}`;
 
     const [tot, pag, produtos, fontes, posic, paises, semana, horas, vis, ics, leads, jornada, tempos, paginas, testes, opF, opP, opR] = await Promise.all([
@@ -330,10 +345,10 @@ async function api(env, req, url) {
       q(`SELECT CAST(strftime('%H', ${BR}, 'unixepoch') AS INTEGER) chave, COUNT(*) n, SUM(${FAT}) bruto, SUM(${LIQ}) liquido
           ${P} AND status='aprovado' GROUP BY 1`).all(),
       env.DB.prepare(`SELECT COUNT(*) n FROM visitas WHERE visto >= ? AND visto < ?${fonteVis}`).bind(...bVis).first(),
-      env.DB.prepare(`SELECT COUNT(DISTINCT COALESCE(vid, id)) n FROM eventos WHERE nome = 'InitiateCheckout' AND quando >= ? AND quando < ?
-          ${fonte ? `AND vid IN (${VIDS})` : ''}`).bind(de, ate, ...(fonte ? bVis : [])).first(),
-      env.DB.prepare(`SELECT COUNT(DISTINCT COALESCE(vid, id)) n FROM eventos WHERE nome = 'Lead' AND quando >= ? AND quando < ?
-          ${fonte ? `AND vid IN (${VIDS})` : ''}`).bind(de, ate, ...(fonte ? bVis : [])).first(),
+      env.DB.prepare(`SELECT COUNT(DISTINCT COALESCE(vid, id)) n FROM eventos WHERE nome = 'InitiateCheckout' AND quando >= ? AND quando < ?${site('pagina')}
+          ${fonte ? `AND vid IN (${VIDS})` : ''}`).bind(de, ate, ...bSite, ...(fonte ? bVis : [])).first(),
+      env.DB.prepare(`SELECT COUNT(DISTINCT COALESCE(vid, id)) n FROM eventos WHERE nome = 'Lead' AND quando >= ? AND quando < ?${site('pagina')}
+          ${fonte ? `AND vid IN (${VIDS})` : ''}`).bind(de, ate, ...bSite, ...(fonte ? bVis : [])).first(),
       q(`SELECT SUM(vid IS NOT NULL) com_jornada,
           SUM(vid IS NOT NULL AND (SELECT COUNT(*) FROM toques t WHERE t.vid = pedidos.vid AND t.quando <= pedidos.criado) > 1) multitoque
           ${P} AND status='aprovado'`).first(),
@@ -341,11 +356,11 @@ async function api(env, req, url) {
       env.DB.prepare(`SELECT v.pagina, COUNT(DISTINCT v.vid) visitantes,
           (SELECT COUNT(DISTINCT p.id) FROM pedidos p WHERE p.status = 'aprovado' AND p.criado >= ?1
              AND p.vid IN (SELECT vid FROM vistas x WHERE x.pagina = v.pagina AND x.quando >= ?1 AND x.quando < ?2)) vendas
-          FROM vistas v WHERE v.quando >= ?1 AND v.quando < ?2 GROUP BY v.pagina ORDER BY visitantes DESC LIMIT 8`).bind(de, ate).all(),
-      env.DB.prepare('SELECT * FROM testes_ab WHERE ativo = 1 ORDER BY criado DESC LIMIT 3').all(),
-      env.DB.prepare(`SELECT DISTINCT COALESCE(utm_source, '(sem)') v FROM pedidos WHERE criado >= ? AND criado < ? AND status != 'abandonado' LIMIT 60`).bind(de, ate).all(),
-      env.DB.prepare(`SELECT DISTINCT plataforma v FROM pedidos WHERE criado >= ? AND criado < ? AND plataforma IS NOT NULL LIMIT 60`).bind(de, ate).all(),
-      env.DB.prepare(`SELECT DISTINCT produto v FROM pedidos WHERE criado >= ? AND criado < ? AND produto IS NOT NULL AND status != 'abandonado' LIMIT 80`).bind(de, ate).all(),
+          FROM vistas v WHERE v.quando >= ?1 AND v.quando < ?2 ${painel ? 'AND ' + painel.sqlSite('v.pagina', '?3') : ''} GROUP BY v.pagina ORDER BY visitantes DESC LIMIT 8`).bind(de, ate, ...bSite).all(),
+      env.DB.prepare(`SELECT * FROM testes_ab WHERE ativo = 1 ${painel ? 'AND ' + painel.sqlSite('variantes') : ''} ORDER BY criado DESC LIMIT 3`).bind(...bSite).all(),
+      env.DB.prepare(`SELECT DISTINCT COALESCE(utm_source, '(sem)') v FROM pedidos WHERE criado >= ? AND criado < ? AND status != 'abandonado' ${DP} LIMIT 60`).bind(de, ate, ...bDP).all(),
+      env.DB.prepare(`SELECT DISTINCT plataforma v FROM pedidos WHERE criado >= ? AND criado < ? AND plataforma IS NOT NULL ${DP} LIMIT 60`).bind(de, ate, ...bDP).all(),
+      env.DB.prepare(`SELECT DISTINCT produto v FROM pedidos WHERE criado >= ? AND criado < ? AND produto IS NOT NULL AND status != 'abandonado' ${DP} LIMIT 80`).bind(de, ate, ...bDP).all(),
     ]);
     const ds = tempos.results.map((r) => r.d).filter((d) => d != null && d >= 0).sort((a, b) => a - b);
     const ab = [];
@@ -358,9 +373,10 @@ async function api(env, req, url) {
     // Gasto da Meta, impostos, taxas, custos e despesas (tela Taxas e Despesas)
     const dd = datas(url, 7);
     let meta = null, metaErro = null;
-    try { meta = await gastoMeta(env, dd.de, dd.ate); } catch (e) { metaErro = e.message; }
+    try { meta = await gastoMeta(env, dd.de, dd.ate, painel); } catch (e) { metaErro = e.message; }
+    if (meta && meta.erros.length) metaErro = meta.erros.map((e) => `${e.nome}: ${e.erro}`).join(' · ');
     const [taxasCfg, custos, desp, porProduto] = await Promise.all([
-      lerConfig(env, 'taxas', {}), lerConfig(env, 'custos', {}), despesasNoPeriodo(env, dd.de, dd.ate),
+      lerConfig(env, 'taxas', {}), lerConfig(env, 'custos', {}), despesasNoPeriodo(env, dd.de, dd.ate, painel),
       q(`SELECT produto, COUNT(*) n ${P} AND status = 'aprovado' GROUP BY produto`).all(),
     ]);
     const custoProduto = porProduto.results.reduce((t, r) => t + (Number((custos || {})[r.produto]) || 0) * r.n, 0);
@@ -371,8 +387,8 @@ async function api(env, req, url) {
       cliques: meta ? meta.cliques : null, custos: custosCalc, taxas_cfg: taxasCfg || {}, totais: tot,
       pagamento: pag.results, produtos: produtos.results, fontes: fontes.results, posicionamentos: posic.results, paises: paises.results,
       semana: semana.results, horas: horas.results,
-      funil: { cliques: meta ? meta.cliques : null, visitantes: vis?.n || 0, ics: ics?.n || 0, iniciadas: tot?.iniciadas || 0, aprovadas: tot?.aprovados || 0 },
-      leads: leads?.n || 0,
+      funil: { cliques: meta ? meta.cliques : null, visitantes: semVisitas ? null : vis?.n || 0, ics: semVisitas ? null : ics?.n || 0, iniciadas: tot?.iniciadas || 0, aprovadas: tot?.aprovados || 0 },
+      leads: semVisitas ? null : leads?.n || 0,
       jornada: { com_jornada: jornada?.com_jornada || 0, multitoque: jornada?.multitoque || 0, tempo_mediano: ds.length ? ds[Math.floor(ds.length / 2)] : null },
       paginas: paginas.results.filter((p) => p.pagina).sort((a, b) => b.vendas - a.vendas || b.visitantes - a.visitantes).slice(0, 5),
       testes: ab,
@@ -391,10 +407,10 @@ async function api(env, req, url) {
         SUM(CASE WHEN status='pendente' THEN 1 ELSE 0 END) pendentes,
         SUM(CASE WHEN status='aprovado' THEN COALESCE(valor_brl, valor) ELSE 0 END) faturamento,
         SUM(CASE WHEN status='aprovado' THEN COALESCE(liquido_brl, valor_brl, valor_liquido, valor) ELSE 0 END) liquido
-        FROM pedidos WHERE criado >= ? AND criado < ? AND status != 'abandonado'
-        GROUP BY chave ORDER BY faturamento DESC, pedidos DESC LIMIT 500`).bind(de, ate).all()).results;
+        FROM pedidos WHERE criado >= ? AND criado < ? AND status != 'abandonado' ${painel ? 'AND ' + painel.sqlProduto : ''}
+        GROUP BY chave ORDER BY faturamento DESC, pedidos DESC LIMIT 500`).bind(de, ate, ...(painel ? [painel.bindProduto] : [])).all()).results;
     const vis = (await env.DB.prepare(`SELECT COALESCE(${campo}, '(sem)') chave, COUNT(*) visitantes
-        FROM visitas WHERE visto >= ? AND visto < ? GROUP BY chave`).bind(de, ate).all()).results;
+        FROM visitas WHERE visto >= ? AND visto < ? ${painel ? 'AND ' + painel.sqlSite('pagina') : ''} GROUP BY chave`).bind(de, ate, ...(painel ? [painel.bindSite] : [])).all()).results;
     const mv = Object.fromEntries(vis.map((v) => [v.chave, v.visitantes]));
     for (const r of rows) r.visitantes = mv[r.chave] || 0;
     for (const v of vis) if (!rows.find((r) => r.chave === v.chave)) rows.push({ chave: v.chave, pedidos: 0, aprovados: 0, pendentes: 0, faturamento: 0, liquido: 0, visitantes: v.visitantes });
@@ -407,7 +423,7 @@ async function api(env, req, url) {
     const rows = (await env.DB.prepare(`SELECT CAST(strftime('%w', (criado - 10800000) / 1000, 'unixepoch') AS INTEGER) dia,
         CAST(strftime('%H', (criado - 10800000) / 1000, 'unixepoch') AS INTEGER) hora,
         COUNT(*) vendas, SUM(COALESCE(valor_brl, valor)) faturamento
-        FROM pedidos WHERE status = 'aprovado' AND criado >= ? AND criado < ? GROUP BY dia, hora`).bind(de, ate).all()).results;
+        FROM pedidos WHERE status = 'aprovado' AND criado >= ? AND criado < ? ${painel ? 'AND ' + painel.sqlProduto : ''} GROUP BY dia, hora`).bind(de, ate, ...(painel ? [painel.bindProduto] : [])).all()).results;
     return json({ linhas: rows });
   }
 
@@ -583,7 +599,7 @@ async function relatorioAgendado(env) {
 
 export default {
   async scheduled(evento, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([rodarRegras(env), relatorioAgendado(env)]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error(x.reason))));
+    ctx.waitUntil(Promise.allSettled([rodarRegras(env), relatorioAgendado(env), limparCacheVelho(env)]).then((r) => r.forEach((x) => x.status === 'rejected' && console.error(x.reason))));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);

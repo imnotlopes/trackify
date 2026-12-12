@@ -8,6 +8,7 @@ Painel com resumo de faturamento, gasto, lucro, ROAS e ROI, tabela de campanhas,
 
 - **Script de UTM** (`/u.js`): guarda as UTMs do anúncio, cria um id para cada visitante, registra a visita e coloca UTMs e id em todos os links de checkout. Também cria o cookie `_fbc` da Meta. Aceita back redirect com `data-back="https://..."`.
 - **Webhooks de vendas** (`/wh/<id>`): Hotmart, Stripe, Shopify, Wiapy, KashPay, lojou e um modo genérico que acha os campos sozinho (com mapa de campos opcional). Tudo que chega fica visível em "Ver o que chegou".
+- **Dashboards por produto**: cada produto com as próprias vendas, despesas, contas de anúncio e token da Meta. O **Consolidado** soma todos e mostra o lucro de hoje, o lucro por dia e uma tabela por produto.
 - **Resumo**: faturamento bruto e líquido, gasto, lucro, ROAS, ROI, margem, vendas por pagamento, por horário, por país, reembolsos e pendentes.
 - **Meta**: gasto e métricas por conta, campanha, conjunto e anúncio (pela API de Marketing), com lucro e ROAS de cada linha. Liga, pausa e muda orçamento pelo painel.
 - **UTMs**: agrupa por campaign, content, medium, source, term ou src, com visitantes e conversão. Gerador de UTM para orgânico.
@@ -89,6 +90,19 @@ Cole o token na tela **Meta** do painel, ou guarde como segredo:
 npx wrangler secret put META_ACCESS_TOKEN
 ```
 
+Esse é o token geral. Cada dashboard pode usar o geral ou ter o próprio, o que ajuda quando os produtos estão em empresas (portfólios) diferentes na Meta.
+
+### Atualizar uma instalação antiga
+
+Rode as migrações **antes** de publicar, porque a versão nova usa tabelas novas:
+```
+git pull
+npm install
+npm run banco
+npm run deploy
+```
+O seu `wrangler.toml` tem os seus ids: guarde as suas alterações antes do `git pull`.
+
 ## Como usar
 
 ### 1. Script nas suas páginas
@@ -111,7 +125,15 @@ Em botões que abrem o checkout por JavaScript, use `location.href = rp.link("ht
 
 Em **Integrações**, crie um webhook, escolha a plataforma e copie o endereço `/wh/<id>` para a plataforma de pagamento. A primeira venda aparece em "Ver o que chegou".
 
-### 3. Avisos de venda no celular
+### 3. Um dashboard para cada produto
+
+1. No menu, clique em **Novo dashboard** e dê um nome.
+2. Diga quais vendas são dele: escolha os produtos da lista ou escreva palavras que aparecem no nome. Produtos novos com essas palavras entram sozinhos.
+3. Conecte a Meta desse produto e marque as contas de anúncio dele.
+
+Cada produto e cada conta de anúncio fica em um dashboard só, para nada ser somado duas vezes. O que não tem dashboard aparece no Consolidado como "Sem dashboard". Para contar visitas no dashboard, cadastre os sites do produto em **Configurar**.
+
+### 4. Avisos de venda no celular
 
 No Android, instale o app e entre com a sua senha: o aparelho aparece em **Notificações** e passa a receber o aviso com som de venda.
 

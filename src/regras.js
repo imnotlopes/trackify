@@ -43,7 +43,7 @@ function passaCondicoes(m, cond) {
     return Math.abs(v - x) < 1e-6;
   });
 }
-const brl = (v) => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+const brl = (v, moeda) => (!moeda || moeda === 'BRL' ? 'R$ ' : moeda + ' ') + Number(v).toFixed(2).replace('.', ',');
 
 export async function executarRegra(env, regra, d, agora = Date.now(), simular = false) {
   const nivel = ['campanhas', 'conjuntos', 'anuncios'].includes(d.nivel) ? d.nivel : 'campanhas';
@@ -51,6 +51,9 @@ export async function executarRegra(env, regra, d, agora = Date.now(), simular =
   const deMs = Date.parse(`${de}T00:00:00-03:00`), ateMs = Date.parse(`${ate}T00:00:00-03:00`) + 86400000;
   const linhas = await tabelaCompleta(env, nivel, de, ate, deMs, ateMs, d.produto || null);
   if (!linhas) throw new Error('conta da Meta não conectada');
+  const semDados = (linhas.erros || []).filter((e) => !d.contas || !d.contas.length || d.contas.includes(e.id));
+  // Com uma conta sem resposta, o total sairia errado: melhor não mexer em nada
+  if (semDados.length && d.nivel_cond === 'dashboard') throw new Error(`a Meta não respondeu para ${semDados[0].nome}: ${semDados[0].erro}`);
   const daConta = linhas.filter((l) => !d.contas || !d.contas.length || d.contas.includes(l.conta));
   const alvo = daConta.filter((l) => (d.estado === 'pausados' ? l.status === 'PAUSED' : l.status === 'ACTIVE') && passaNome(l.nome, d.filtro));
 
@@ -66,7 +69,7 @@ export async function executarRegra(env, regra, d, agora = Date.now(), simular =
     tot.lucro = daConta.reduce((s, l) => s + l.lucro, 0);
     tot.margem = tot.liquido ? tot.lucro / tot.liquido : null;
     escolhidos = passaCondicoes(tot, d.condicoes) ? alvo : [];
-  } else escolhidos = alvo.filter((l) => passaCondicoes(l, d.condicoes));
+  } else escolhidos = alvo.filter((l) => passaCondicoes({ ...l, orcamento: l.orcamento == null ? null : l.orcamento * l.taxa }, d.condicoes));
 
   const feitos = [];
   for (const o of escolhidos) {
@@ -79,16 +82,17 @@ export async function executarRegra(env, regra, d, agora = Date.now(), simular =
     } else {
       if (nivel === 'anuncios' || o.orcamento_tipo !== 'diario' || !o.orcamento) continue;
       const v = Number(d.valor) || 0;
-      let novo = d.acao === 'aumentar' ? o.orcamento * (1 + v / 100) : d.acao === 'diminuir' ? o.orcamento * (1 - v / 100) : v;
-      if (d.teto && novo > Number(d.teto)) novo = Number(d.teto);
+      let novo = d.acao === 'aumentar' ? o.orcamento * (1 + v / 100) : d.acao === 'diminuir' ? o.orcamento * (1 - v / 100) : v / o.taxa;
+      // Valores da regra são em reais; o orçamento fica na moeda da conta
+      if (d.teto && novo > Number(d.teto) / o.taxa) novo = Number(d.teto) / o.taxa;
       novo = Math.max(1, Math.round(novo * 100) / 100);
       if (Math.abs(novo - o.orcamento) < 0.01) continue;
       mudanca = { orcamento: novo };
-      detalhe = `orçamento ${brl(o.orcamento)} → ${brl(novo)}`;
+      detalhe = `orçamento ${brl(o.orcamento, o.moeda)} → ${brl(novo, o.moeda)}`;
     }
     let ok = 1;
     if (!simular) {
-      try { await alterarMeta(env, o.id, mudanca); } catch (e) { ok = 0; detalhe += ` (erro: ${e.message})`; }
+      try { await alterarMeta(env, o.id, { ...mudanca, conta: o.conta }); } catch (e) { ok = 0; detalhe += ` (erro: ${e.message})`; }
       await env.DB.prepare('INSERT INTO regras_log (regra_id, quando, objeto_id, objeto_nome, acao, detalhe, ok) VALUES (?,?,?,?,?,?,?)')
         .bind(regra.id, agora, o.id, cut(o.nome, 200), d.acao, cut(detalhe, 300), ok).run();
     }
